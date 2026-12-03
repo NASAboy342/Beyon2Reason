@@ -291,4 +291,98 @@ public class SimulationServiceTests
         }
         Assert.Fail("the units never gathered around the destination");
     }
+
+    // ---- start, build, assist, produce ----
+
+    static SimulationService CreateGameServiceWithRules() =>
+        new(
+            new SimulationOptions
+            {
+                InitialUnitCount = 0,
+                MaximumUnitCount = 5000,
+                TicksPerSecond = 60,
+                WorldSize = 4096f,
+                MaximumDegreeOfParallelism = 2,
+                IdleBehavior = IdleBehavior.Stand,
+            },
+            EconomyTestWorld.Catalog,
+            new GameRulesService(EconomyTestWorld.Rules, EconomyTestWorld.Catalog));
+
+    [Test]
+    public void StartGame_WithoutTheDefinitionsOrRules_ThrowsInvalidOperationException()
+    {
+        using var serviceWithoutRules = CreateGameService(10);
+        using var serviceWithoutAnything = CreateService();
+
+        Assert.Throws<InvalidOperationException>(() => serviceWithoutRules.StartGame());
+        Assert.Throws<InvalidOperationException>(() => serviceWithoutAnything.StartGame());
+    }
+
+    [Test]
+    public void BuildStructure_WithBadArguments_ThrowsTheRightException()
+    {
+        using var service = CreateGameServiceWithRules();
+        using var serviceWithoutCatalog = CreateService();
+
+        Assert.Throws<ArgumentException>(() => service.BuildStructure(null, "doesNotExist", 100f, 100f));
+        Assert.Throws<ArgumentException>(() => service.BuildStructure(null, "solarCollector", -1f, 100f));
+        Assert.Throws<ArgumentException>(() => service.BuildStructure(null, "solarCollector", 100f, 9999f));
+        Assert.Throws<ArgumentException>(() => service.BuildStructure(new[] { 0, -3 }, "solarCollector", 100f, 100f));
+        Assert.Throws<InvalidOperationException>(() => serviceWithoutCatalog.BuildStructure(null, "solarCollector", 100f, 100f));
+    }
+
+    [Test]
+    public void AssistConstruction_WithANegativeIndex_ThrowsArgumentException()
+    {
+        using var service = CreateGameServiceWithRules();
+
+        Assert.Throws<ArgumentException>(() => service.AssistConstruction(null, -1));
+        Assert.Throws<ArgumentException>(() => service.AssistConstruction(new[] { -1 }, 0));
+    }
+
+    [Test]
+    public void QueueProduction_WithBadArguments_ThrowsArgumentException()
+    {
+        using var service = CreateGameServiceWithRules();
+
+        Assert.Throws<ArgumentException>(() => service.QueueProduction(-1, "raider", 1));
+        Assert.Throws<ArgumentException>(() => service.QueueProduction(0, "raider", 0));
+        Assert.Throws<ArgumentException>(() => service.QueueProduction(0, "doesNotExist", 1));
+    }
+
+    [Test]
+    public async Task StartGame_ThenBuildStructure_ShowTheCommandersAndTheSiteInTheSnapshots()
+    {
+        using var service = CreateGameServiceWithRules();
+        using var subscription = service.Subscribe();
+        long sequenceNumber = 0;
+        Assert.That((await WaitForNextHeader(service, sequenceNumber)).UnitCount, Is.EqualTo(0u));
+
+        service.StartGame();
+        service.BuildStructure(new[] { 0 }, "solarCollector", 540f, 2048f);
+
+        var timeout = DateTime.UtcNow.AddSeconds(10);
+        while (DateTime.UtcNow < timeout)
+        {
+            await service.WaitForSnapshotAsync(sequenceNumber, CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.That(service.TryAcquireLatestSnapshot(sequenceNumber, out var lease), Is.True);
+            using (lease)
+            {
+                sequenceNumber = lease.SequenceNumber;
+                if (ThirdUnitIsASolarCollector(lease.Data))
+                    return;
+            }
+        }
+        Assert.Fail("the commanders and the building site never showed up");
+    }
+
+    static bool ThirdUnitIsASolarCollector(ReadOnlyMemory<byte> snapshotData)
+    {
+        var header = MemoryMarshal.Read<SnapshotHeader>(snapshotData.Span);
+        if (header.UnitCount != 3)
+            return false;
+
+        var unitRecords = MemoryMarshal.Cast<byte, UnitRecord>(snapshotData.Span.Slice(SnapshotLayout.HeaderBytes));
+        return unitRecords[2].TeamAndSpareBits >> SnapshotLayout.UnitTypeShift == (uint)EconomyTestWorld.TypeIndex("solarCollector");
+    }
 }

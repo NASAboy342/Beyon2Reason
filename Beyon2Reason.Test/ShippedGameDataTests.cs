@@ -135,4 +135,29 @@ public class ShippedGameDataTests
         Assert.That(gameRules.Dominance.PointsPerCommanderKill, Is.GreaterThan(0));
         Assert.That(gameRules.FallbackStartKit.UnitIdentifiers, Is.Not.Empty);
     }
+
+    [Test]
+    public void Rules_TheStartingResourcesFitInTheStorageOfBaseAndCommander()
+    {
+        var gameRules = _gameRulesService.Rules;
+        var commander = _unitDefinitionCatalog.UnitDefinitions.Single(unitDefinition => unitDefinition.Kind == UnitKind.Commander);
+
+        Assert.That(gameRules.StartingResources.Metal, Is.LessThanOrEqualTo(gameRules.BaseStorage.Metal + commander.MetalStorage));
+        Assert.That(gameRules.StartingResources.Energy, Is.LessThanOrEqualTo(gameRules.BaseStorage.Energy + commander.EnergyStorage));
+    }
+
+    [Test]
+    public void Map_EveryMetalSpotIsFarEnoughFromTheTeamStarts()
+    {
+        var gameRules = _gameRulesService.Rules;
+
+        foreach (var teamStart in gameRules.TeamStarts)
+        {
+            foreach (var metalSpot in gameRules.MetalSpots)
+            {
+                float distance = MathF.Sqrt(MathF.Pow(metalSpot.PositionX - teamStart.PositionX, 2) + MathF.Pow(metalSpot.PositionY - teamStart.PositionY, 2));
+                Assert.That(distance, Is.GreaterThan(30f));
+            }
+        }
+    }
 }

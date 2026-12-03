@@ -1,6 +1,6 @@
 # Beyon2Reason — game plan (2D, inspired by Beyond All Reason)
 
-Status: M0 (data and rules) and M1 (orders and movement) done; M2 (economy and construction) next. Written 2026-12-03.
+Status: M0 (data and rules), M1 (orders and movement) and M2 (economy and construction) done; M3 (combat) next. Written 2026-12-03.
 
 ## 0. Design pillar: war without reason
 
@@ -88,7 +88,7 @@ Determinism: keep float math but fixed tick and fixed iteration order; add the "
 |---|---|---|
 | M0 | **Data and rules**: `UnitDefinition` JSON, unit types for ~8 starter units (commander, T1 constructor, extractor, solar, wind, converter, bot lab, 3 combat units), map definition with metal spots. | Loads, validated by tests. |
 | M1 | **Orders + movement** (DONE 2026-12-04): unit types (speed per type), move orders, shared flow fields, group move that fills in around the destination, obstacles. Per-unit order queue and turning are stubs. | 10k units reach one point with nobody closer than 4 units; 1 vs 8 thread hash equal; benchmark: 10k = 0.3 ms, 100k = 3.0 ms per tick on 11 cores. |
-| M2 | **Economy + construction**: resources, extractors, solar/wind, converter, commander builds, assist, factory produces units. | Scripted test: known income gives the known stock after N ticks; stall behaviour correct. |
+| M2 | **Economy + construction** (DONE 2026-12-04): per-team metal/energy with storage, extractors on metal spots, solar/wind, converter, commander and constructors build (builders walk to the site, assist), nano turret assists, factories produce queued units, stall behaviour, `StartGame`. Readout for the UI, rejection feedback and buildings as obstacles are stubs. | Scripted tests give exact stocks after N ticks; metal and energy stalls verified; 211 tests pass. |
 | M3 | **Combat**: target acquisition, weapons, projectiles, splash, death, wrecks, reclaim. | Two 5k armies fight; kill counts reproducible from the seed. |
 | M4 | **Playable UI**: selection, orders, build menu, resource bar, minimap, fog-free. | You can start, build an economy, make an army and fight, with the Dominance bar visible. |
 | M5 | **Opponent AI** and the endless loop (Commander respawn, bounty, Dominance score, fallback start). | You can play for an hour against the AI with no end state; Dominance swings back and forth. |

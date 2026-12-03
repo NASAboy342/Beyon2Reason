@@ -52,13 +52,15 @@ public sealed partial class SimulationWorld
         float height,
         int maximumDegreeOfParallelism = -1,
         IUnitDefinitionCatalog? unitDefinitionCatalog = null,
-        IdleBehavior idleBehavior = IdleBehavior.Wander)
+        IdleBehavior idleBehavior = IdleBehavior.Wander,
+        GameRules? gameRules = null)
     {
         Width = width;
         Height = height;
         Seed = seed;
         _idleBehavior = idleBehavior;
         _speedOfUnitType = SpeedOfEveryUnitType(unitDefinitionCatalog);
+        InitializeEconomy(unitDefinitionCatalog, gameRules);
         _navigationGrid = new NavigationGrid(width, height, NavigationCellSize);
         _spatialGrid = new SpatialGrid(width, height, CellSize);
         _parallelOptions = new ParallelOptions { MaxDegreeOfParallelism = maximumDegreeOfParallelism };
@@ -143,6 +145,7 @@ public sealed partial class SimulationWorld
         _spatialGrid.Build(_positionX, _positionY, UnitCount);                                // one thread: counting sort
         Parallel.For(0, chunkCount, _parallelOptions, _computeSeparationForOneChunk);       // reads positions, writes separation
         Parallel.For(0, chunkCount, _parallelOptions, _moveUnitsOfOneChunk);                // writes positions
+        AdvanceEconomyAndConstruction(secondsPerTick);                                      // one thread: income, building, production
         TickNumber++;
     }
 

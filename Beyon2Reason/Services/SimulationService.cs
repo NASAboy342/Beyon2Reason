@@ -17,6 +17,8 @@ public sealed class SimulationService : ISimulationService, IDisposable
     const int SnapshotRingSize = 4;
 
     readonly SimulationOptions _options;
+    readonly IUnitDefinitionCatalog? _unitDefinitionCatalog;
+    readonly bool _hasGameRules;
     readonly SimulationWorld _world;
     readonly Thread _tickThread;
     readonly ConcurrentQueue<Action> _pendingCommands = new();
@@ -34,9 +36,14 @@ public sealed class SimulationService : ISimulationService, IDisposable
     uint _lastTickDurationMicroseconds;
     uint _currentSeed;
 
-    public SimulationService(SimulationOptions options, IUnitDefinitionCatalog? unitDefinitionCatalog = null)
+    public SimulationService(
+        SimulationOptions options,
+        IUnitDefinitionCatalog? unitDefinitionCatalog = null,
+        IGameRulesService? gameRulesService = null)
     {
         _options = options;
+        _unitDefinitionCatalog = unitDefinitionCatalog;
+        _hasGameRules = gameRulesService is not null;
         _currentSeed = options.Seed;
         _world = new SimulationWorld(
             _currentSeed,
@@ -45,7 +52,8 @@ public sealed class SimulationService : ISimulationService, IDisposable
             options.WorldSize,
             options.MaximumDegreeOfParallelism,
             unitDefinitionCatalog,
-            options.IdleBehavior);
+            options.IdleBehavior,
+            gameRulesService?.Rules);
 
         for (int slotIndex = 0; slotIndex < SnapshotRingSize; slotIndex++)
             _snapshotRing[slotIndex] = new SnapshotSlot();
@@ -95,6 +103,59 @@ public sealed class SimulationService : ISimulationService, IDisposable
 
         int[]? copiedUnitIndices = unitIndices?.ToArray(); // the caller may reuse its list before the tick thread gets to it
         _pendingCommands.Enqueue(() => _world.IssueMoveOrder(copiedUnitIndices, destinationX, destinationY));
+    }
+
+    public void StartGame()
+    {
+        if (_unitDefinitionCatalog is null || !_hasGameRules)
+            throw new InvalidOperationException("Starting a game needs the unit definitions and the game rules.");
+
+        _pendingCommands.Enqueue(() => _world.StartGame());
+    }
+
+    public void BuildStructure(IReadOnlyList<int>? builderIndices, string unitTypeIdentifier, float positionX, float positionY)
+    {
+        int unitTypeIndex = ResolveUnitTypeIndex(unitTypeIdentifier);
+        if (!(positionX >= 0 && positionX < _options.WorldSize && positionY >= 0 && positionY < _options.WorldSize))
+            throw new ArgumentException($"The position must be inside the world (0 to {_options.WorldSize}).");
+        int[]? copiedBuilderIndices = CopyIndices(builderIndices);
+
+        _pendingCommands.Enqueue(() => _world.TryIssueBuildOrder(copiedBuilderIndices, unitTypeIndex, positionX, positionY, out _));
+    }
+
+    public void AssistConstruction(IReadOnlyList<int>? builderIndices, int targetUnitIndex)
+    {
+        if (targetUnitIndex < 0)
+            throw new ArgumentException("The target unit index cannot be negative.");
+        int[]? copiedBuilderIndices = CopyIndices(builderIndices);
+
+        _pendingCommands.Enqueue(() => _world.TryIssueAssistOrder(copiedBuilderIndices, targetUnitIndex));
+    }
+
+    public void QueueProduction(int factoryIndex, string unitTypeIdentifier, int count)
+    {
+        int unitTypeIndex = ResolveUnitTypeIndex(unitTypeIdentifier);
+        if (factoryIndex < 0)
+            throw new ArgumentException("The factory index cannot be negative.");
+        if (count < 1)
+            throw new ArgumentException("The count must be at least 1.");
+
+        _pendingCommands.Enqueue(() => _world.TryEnqueueProduction(factoryIndex, unitTypeIndex, count));
+    }
+
+    int ResolveUnitTypeIndex(string unitTypeIdentifier)
+    {
+        if (_unitDefinitionCatalog is null)
+            throw new InvalidOperationException("The unit definitions are not available.");
+        return _unitDefinitionCatalog.GetIndexOfIdentifier(unitTypeIdentifier); // ArgumentException when unknown
+    }
+
+    /// <summary>A copy, because the caller may reuse its list before the tick thread gets to the command.</summary>
+    static int[]? CopyIndices(IReadOnlyList<int>? unitIndices)
+    {
+        if (unitIndices is not null && unitIndices.Any(unitIndex => unitIndex < 0))
+            throw new ArgumentException("A unit index cannot be negative.");
+        return unitIndices?.ToArray();
     }
 
     public void Pause() => _pendingCommands.Enqueue(() => _isPaused = true);

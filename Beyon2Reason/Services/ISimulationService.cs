@@ -50,6 +50,27 @@ public interface ISimulationService
     /// <exception cref="ArgumentException">The destination is outside the world or an index is negative.</exception>
     void MoveUnits(IReadOnlyList<int>? unitIndices, float destinationX, float destinationY);
 
+    /// <summary>Spawns every team's Commander at its start position and gives the teams their starting resources.</summary>
+    /// <exception cref="InvalidOperationException">The unit definitions or the game rules are not available.</exception>
+    void StartGame();
+
+    /// <summary>
+    /// Places a structure and sends the builders to it (a null list means every unit that can build it). Applied at the start of the next
+    /// tick; if the world cannot accept the order (no builder can build it, an extractor is not on a free metal spot) it is dropped.
+    /// </summary>
+    /// <exception cref="ArgumentException">The identifier is unknown, the position is outside the world or an index is negative.</exception>
+    /// <exception cref="InvalidOperationException">The unit definitions are not available.</exception>
+    void BuildStructure(IReadOnlyList<int>? builderIndices, string unitTypeIdentifier, float positionX, float positionY);
+
+    /// <summary>Sends builders to help with a structure under construction.</summary>
+    /// <exception cref="ArgumentException">An index is negative.</exception>
+    void AssistConstruction(IReadOnlyList<int>? builderIndices, int targetUnitIndex);
+
+    /// <summary>Adds <paramref name="count"/> units to the end of a factory's production queue.</summary>
+    /// <exception cref="ArgumentException">The identifier is unknown, the factory index is negative or the count is below 1.</exception>
+    /// <exception cref="InvalidOperationException">The unit definitions are not available.</exception>
+    void QueueProduction(int factoryIndex, string unitTypeIdentifier, int count);
+
     /// <summary>Spawns every unit again with a new seed.</summary>
     void Reset();
 }

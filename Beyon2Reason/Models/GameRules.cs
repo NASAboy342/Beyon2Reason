@@ -11,6 +11,9 @@ public record GameRules
     public float MapHeight { get; init; }
     public IReadOnlyList<TeamStart> TeamStarts { get; init; } = Array.Empty<TeamStart>();
     public ResourceAmount StartingResources { get; init; } = new();
+
+    /// <summary>What every team can store before any storage building or unit adds to it.</summary>
+    public ResourceAmount BaseStorage { get; init; } = new();
     public IReadOnlyList<MetalSpot> MetalSpots { get; init; } = Array.Empty<MetalSpot>();
     public CommanderRespawnRules CommanderRespawn { get; init; } = new();
     public DominanceSettings Dominance { get; init; } = new();

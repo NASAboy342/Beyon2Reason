@@ -240,4 +240,14 @@ public class GameRulesServiceTests
         Assert.That(propertyNames, Has.None.Matches<string>(name =>
             name.Contains("Win", StringComparison.OrdinalIgnoreCase) || name.Contains("GameOver", StringComparison.OrdinalIgnoreCase)));
     }
+
+    [Test]
+    public void Constructor_WithANegativeBaseStorage_Throws()
+    {
+        var gameRules = ValidGameData.Rules() with { BaseStorage = new ResourceAmount { Metal = -1, Energy = 0 } };
+
+        var exception = CreateServiceExpectingFailure(gameRules);
+
+        Assert.That(exception.Message, Does.Contain("baseStorage.metal cannot be negative"));
+    }
 }

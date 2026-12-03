@@ -21,6 +21,10 @@
     "metal": 1000,
     "energy": 1000
   },
+  "baseStorage": {
+    "metal": 500,
+    "energy": 500
+  },
   "metalSpots": [
     {
       "positionX": 400,

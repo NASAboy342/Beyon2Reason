@@ -16,6 +16,7 @@ public static class GameRulesValidator
         CheckMapSize(gameRules, problems);
         CheckTeamStarts(gameRules, problems);
         CheckResources("startingResources", gameRules.StartingResources, problems);
+        CheckResources("baseStorage", gameRules.BaseStorage, problems);
         CheckMetalSpots(gameRules, problems);
         CheckCommanderRespawn(gameRules.CommanderRespawn, problems);
         CheckDominance(gameRules.Dominance, problems);

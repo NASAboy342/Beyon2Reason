@@ -143,6 +143,24 @@ public static class SimulationEndpoints
                         return "move needs destinationX and destinationY.";
                     service.MoveUnits(command.UnitIndices, command.DestinationX.Value, command.DestinationY.Value);
                     return null;
+                case "startgame":
+                    service.StartGame();
+                    return null;
+                case "build":
+                    if (command.UnitTypeIdentifier is null || command.DestinationX is null || command.DestinationY is null)
+                        return "build needs unitTypeIdentifier, destinationX and destinationY.";
+                    service.BuildStructure(command.UnitIndices, command.UnitTypeIdentifier, command.DestinationX.Value, command.DestinationY.Value);
+                    return null;
+                case "assist":
+                    if (command.TargetUnitIndex is null)
+                        return "assist needs targetUnitIndex.";
+                    service.AssistConstruction(command.UnitIndices, command.TargetUnitIndex.Value);
+                    return null;
+                case "produce":
+                    if (command.FactoryIndex is null || command.UnitTypeIdentifier is null)
+                        return "produce needs factoryIndex and unitTypeIdentifier.";
+                    service.QueueProduction(command.FactoryIndex.Value, command.UnitTypeIdentifier, command.Count ?? 1);
+                    return null;
                 case "pause":
                     service.Pause();
                     return null;
@@ -157,6 +175,10 @@ public static class SimulationEndpoints
             }
         }
         catch (ArgumentException exception)
+        {
+            return exception.Message;
+        }
+        catch (InvalidOperationException exception)
         {
             return exception.Message;
         }

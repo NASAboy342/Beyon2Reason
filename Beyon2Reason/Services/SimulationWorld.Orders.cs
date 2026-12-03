@@ -61,12 +61,14 @@ public sealed partial class SimulationWorld
         Array.Resize(ref _flowFieldIndex, newCapacity);
         Array.Resize(ref _isSettled, newCapacity);
         Array.Resize(ref _touchesSettledUnit, newCapacity);
+        GrowConstructionArraysTo(newCapacity);
     }
 
     void ClearOrderAndUnitType(int unitIndex)
     {
         _unitTypeIndex[unitIndex] = 0;
         ClearOrder(unitIndex);
+        ResetConstructionState(unitIndex);
     }
 
     void ClearOrder(int unitIndex)
@@ -77,7 +79,7 @@ public sealed partial class SimulationWorld
         _touchesSettledUnit[unitIndex] = 0;
     }
 
-    /// <summary>Adds one unit of the given type at the end of the list and returns its index. Call it between ticks, like every change.</summary>
+    /// <summary>Adds one completed unit of the given type at the end of the list and returns its index. Call it between ticks, like every change.</summary>
     public int AddUnit(int unitTypeIndex, int team, float positionX, float positionY)
     {
         if (unitTypeIndex < 0 || unitTypeIndex >= _speedOfUnitType.Length)
@@ -87,6 +89,12 @@ public sealed partial class SimulationWorld
         if (!(positionX >= 0 && positionX < Width && positionY >= 0 && positionY < Height))
             throw new ArgumentException("The position must be inside the world.", nameof(positionX));
 
+        return AddUnitWithProgress(unitTypeIndex, team, positionX, positionY, 1f);
+    }
+
+    /// <summary>The unit is completed when the build progress is 1 (its income and storage then count); below 1 it is a building site.</summary>
+    int AddUnitWithProgress(int unitTypeIndex, int team, float positionX, float positionY, float buildProgress)
+    {
         int unitIndex = UnitCount;
         if (unitIndex >= _positionX.Length)
             GrowArraysToHold(unitIndex + 1);
@@ -99,8 +107,12 @@ public sealed partial class SimulationWorld
         _separationVelocityY[unitIndex] = 0;
         _team[unitIndex] = (byte)team;
         ClearOrder(unitIndex);
+        ResetConstructionState(unitIndex);
         _unitTypeIndex[unitIndex] = (ushort)unitTypeIndex;
+        _buildProgress[unitIndex] = buildProgress;
         UnitCount++;
+        if (buildProgress >= 1f && _unitDefinitions.Length > 0)
+            RegisterCompletedUnit(unitIndex);
         return unitIndex;
     }
 
@@ -160,6 +172,7 @@ public sealed partial class SimulationWorld
         if (_speedOfUnitType[_unitTypeIndex[unitIndex]] <= 0)
             return 0;
 
+        _buildTarget[unitIndex] = NoBuildTarget; // walking somewhere else ends any building work
         _orderKind[unitIndex] = OrderKind.Move;
         _orderDestinationX[unitIndex] = destinationX;
         _orderDestinationY[unitIndex] = destinationY;

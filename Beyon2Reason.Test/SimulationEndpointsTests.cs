@@ -144,6 +144,14 @@ public class SimulationEndpointsTests
     [TestCase("{\"type\":\"move\",\"destinationX\":-5,\"destinationY\":10}")]
     [TestCase("{\"type\":\"move\",\"destinationX\":10,\"destinationY\":99999}")]
     [TestCase("{\"type\":\"move\",\"unitIndices\":[3,-1],\"destinationX\":10,\"destinationY\":10}")]
+    [TestCase("{\"type\":\"startGame\"}")]
+    [TestCase("{\"type\":\"build\"}")]
+    [TestCase("{\"type\":\"build\",\"unitTypeIdentifier\":\"solarCollector\",\"destinationX\":10,\"destinationY\":10}")]
+    [TestCase("{\"type\":\"assist\"}")]
+    [TestCase("{\"type\":\"assist\",\"targetUnitIndex\":-4}")]
+    [TestCase("{\"type\":\"produce\"}")]
+    [TestCase("{\"type\":\"produce\",\"factoryIndex\":0}")]
+    [TestCase("{\"type\":\"produce\",\"factoryIndex\":-1,\"unitTypeIdentifier\":\"raider\"}")]
     public async Task ABadCommand_GetsAnErrorMessage_AndTheSocketStaysOpen(string badCommand)
     {
         using var webSocket = await ConnectAsync();
