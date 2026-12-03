@@ -16,7 +16,7 @@ public struct SnapshotHeader
     public uint Flags;
 }
 
-/// <summary>One unit on the wire: 12 bytes. The team is stored in the lowest 8 bits of <see cref="TeamAndSpareBits"/>.</summary>
+/// <summary>One unit on the wire: 12 bytes. The team is stored in the lowest 8 bits of <see cref="TeamAndSpareBits"/> and the unit type index in bits 8 to 23.</summary>
 [StructLayout(LayoutKind.Sequential, Pack = 1)]
 public struct UnitRecord
 {

@@ -2,7 +2,7 @@
  * Binary snapshot sent by the backend over /sim (version 1, little-endian). Mirrors Beyon2Reason/Helper/SnapshotLayout.cs.
  *
  *   header, 32 bytes:  u32 magic "SNAP" · u32 tick · u32 count · u32 lastTickMicros · f32 worldW · f32 worldH · u32 tickRateHz · u32 flags
- *   then count × 12 bytes: f32 x · f32 y · u32 meta (team in the low 8 bits)
+ *   then count × 12 bytes: f32 x · f32 y · u32 meta (team in the low 8 bits, unit type index in bits 8-23; only the team is read here)
  *
  * The unit block starts at offset 32 (4-byte aligned), so it is exposed as typed-array VIEWS over the received buffer: nothing is copied.
  */

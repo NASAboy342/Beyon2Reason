@@ -14,6 +14,9 @@ public static class SnapshotLayout
     public const int HeaderBytes = 32;
     public const int UnitBytes = 12;
 
+    /// <summary>In a unit's third word the team is in bits 0 to 7 and the unit type index (its position in unitDefinitions.json) in bits 8 to 23.</summary>
+    public const int UnitTypeShift = 8;
+
     static SnapshotLayout()
     {
         if (!BitConverter.IsLittleEndian)

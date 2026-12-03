@@ -138,6 +138,11 @@ public static class SimulationEndpoints
                         return "setCount needs a count.";
                     service.SetUnitCount(command.Count.Value);
                     return null;
+                case "move":
+                    if (command.DestinationX is null || command.DestinationY is null)
+                        return "move needs destinationX and destinationY.";
+                    service.MoveUnits(command.UnitIndices, command.DestinationX.Value, command.DestinationY.Value);
+                    return null;
                 case "pause":
                     service.Pause();
                     return null;

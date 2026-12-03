@@ -139,6 +139,11 @@ public class SimulationEndpointsTests
     [TestCase("{\"type\":\"setCount\"}")]
     [TestCase("{\"type\":\"setCount\",\"count\":2000000}")]
     [TestCase("{\"type\":\"setCount\",\"count\":-5}")]
+    [TestCase("{\"type\":\"move\"}")]
+    [TestCase("{\"type\":\"move\",\"destinationX\":10}")]
+    [TestCase("{\"type\":\"move\",\"destinationX\":-5,\"destinationY\":10}")]
+    [TestCase("{\"type\":\"move\",\"destinationX\":10,\"destinationY\":99999}")]
+    [TestCase("{\"type\":\"move\",\"unitIndices\":[3,-1],\"destinationX\":10,\"destinationY\":10}")]
     public async Task ABadCommand_GetsAnErrorMessage_AndTheSocketStaysOpen(string badCommand)
     {
         using var webSocket = await ConnectAsync();
@@ -205,6 +210,23 @@ public class SimulationEndpointsTests
         var response = await httpClient.GetAsync(_baseUrl + "/sim");
 
         Assert.That((int)response.StatusCode, Is.EqualTo(400));
+    }
+
+    [Test]
+    public async Task AValidMoveCommand_IsAccepted_WithoutAnErrorMessage_AndTheStreamContinues()
+    {
+        using var webSocket = await ConnectAsync();
+        await ReceiveNextSnapshotHeaderAsync(webSocket);
+
+        await SendTextAsync(webSocket, "{\"type\":\"move\",\"unitIndices\":[0,1,2],\"destinationX\":100,\"destinationY\":120}");
+        await SendTextAsync(webSocket, "{\"type\":\"move\",\"destinationX\":50,\"destinationY\":50}");
+
+        for (int attempt = 0; attempt < 30; attempt++)
+        {
+            var (messageType, _) = await ReceiveMessageAsync(webSocket);
+            Assert.That(messageType, Is.EqualTo(WebSocketMessageType.Binary), "a text frame here would be an error message");
+        }
+        Assert.That(webSocket.State, Is.EqualTo(WebSocketState.Open));
     }
 
     [Test]

@@ -34,7 +34,7 @@ public sealed class SimulationService : ISimulationService, IDisposable
     uint _lastTickDurationMicroseconds;
     uint _currentSeed;
 
-    public SimulationService(SimulationOptions options)
+    public SimulationService(SimulationOptions options, IUnitDefinitionCatalog? unitDefinitionCatalog = null)
     {
         _options = options;
         _currentSeed = options.Seed;
@@ -43,7 +43,9 @@ public sealed class SimulationService : ISimulationService, IDisposable
             Math.Clamp(options.InitialUnitCount, 0, options.MaximumUnitCount),
             options.WorldSize,
             options.WorldSize,
-            options.MaximumDegreeOfParallelism);
+            options.MaximumDegreeOfParallelism,
+            unitDefinitionCatalog,
+            options.IdleBehavior);
 
         for (int slotIndex = 0; slotIndex < SnapshotRingSize; slotIndex++)
             _snapshotRing[slotIndex] = new SnapshotSlot();
@@ -82,6 +84,17 @@ public sealed class SimulationService : ISimulationService, IDisposable
             throw new ArgumentException($"count must be between 0 and {_options.MaximumUnitCount}.");
 
         _pendingCommands.Enqueue(() => _world.SetUnitCount(unitCount));
+    }
+
+    public void MoveUnits(IReadOnlyList<int>? unitIndices, float destinationX, float destinationY)
+    {
+        if (!(destinationX >= 0 && destinationX < _options.WorldSize && destinationY >= 0 && destinationY < _options.WorldSize))
+            throw new ArgumentException($"The destination must be inside the world (0 to {_options.WorldSize}).");
+        if (unitIndices is not null && unitIndices.Any(unitIndex => unitIndex < 0))
+            throw new ArgumentException("A unit index cannot be negative.");
+
+        int[]? copiedUnitIndices = unitIndices?.ToArray(); // the caller may reuse its list before the tick thread gets to it
+        _pendingCommands.Enqueue(() => _world.IssueMoveOrder(copiedUnitIndices, destinationX, destinationY));
     }
 
     public void Pause() => _pendingCommands.Enqueue(() => _isPaused = true);

@@ -59,4 +59,52 @@ public class SimulationBenchmark
                 $"{megabytesPerSnapshot,5:F1} MB per snapshot = {megabytesPerSnapshot * 30,6:F0} MB/s at 30 ticks per second");
         }
     }
+
+    /// <summary>
+    /// Every unit gets one move order to the middle of the world (one shared flow field). Prints the tick time while the units are
+    /// walking and again when most of them have stopped, next to the plain wandering tick of the same size.
+    /// </summary>
+    [TestCase(10_000)]
+    [TestCase(100_000)]
+    [TestCase(250_000)]
+    public void GroupMoveTickTime(int unitCount)
+    {
+        var catalog = UnitDefinitionCatalog.LoadFromFile(GameDataPaths.UnitDefinitionsFilePath());
+        int raiderTypeIndex = catalog.GetIndexOfIdentifier("raider");
+
+        foreach (int threadCount in new[] { 1, Environment.ProcessorCount })
+        {
+            var world = new SimulationWorld(1, 0, 4096f, 4096f, threadCount, catalog, IdleBehavior.Stand);
+            var random = new Random(5);
+            for (int unitIndex = 0; unitIndex < unitCount; unitIndex++)
+                world.AddUnit(raiderTypeIndex, 0, (float)random.NextDouble() * 4095f, (float)random.NextDouble() * 4095f);
+
+            long orderStartTimestamp = Stopwatch.GetTimestamp();
+            world.IssueMoveOrder(null, 2048f, 2048f);
+            double orderMilliseconds = (Stopwatch.GetTimestamp() - orderStartTimestamp) * 1000.0 / Stopwatch.Frequency;
+
+            double walkingMedian = MedianTickMilliseconds(world, 30);
+            for (int tickIndex = 0; tickIndex < 1500; tickIndex++)
+                world.AdvanceOneTick(SecondsPerTick);
+            int settledCount = Enumerable.Range(0, unitCount).Count(world.IsSettled);
+            double settledMedian = MedianTickMilliseconds(world, 30);
+
+            TestContext.Progress.WriteLine(
+                $"{unitCount,9:N0} units, {threadCount,2} thread(s): order {orderMilliseconds,6:F1} ms (flow field + {unitCount:N0} order writes), " +
+                $"walking tick median {walkingMedian,7:F2} ms, after 1500 ticks {settledCount:N0} settled, tick median {settledMedian,7:F2} ms (33.33 ms budget)");
+        }
+    }
+
+    static double MedianTickMilliseconds(SimulationWorld world, int measuredTickCount)
+    {
+        var tickMilliseconds = new double[measuredTickCount];
+        for (int tickIndex = 0; tickIndex < measuredTickCount; tickIndex++)
+        {
+            long startTimestamp = Stopwatch.GetTimestamp();
+            world.AdvanceOneTick(SecondsPerTick);
+            tickMilliseconds[tickIndex] = (Stopwatch.GetTimestamp() - startTimestamp) * 1000.0 / Stopwatch.Frequency;
+        }
+        Array.Sort(tickMilliseconds);
+        return tickMilliseconds[measuredTickCount / 2];
+    }
 }

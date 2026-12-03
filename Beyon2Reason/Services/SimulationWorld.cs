@@ -10,8 +10,10 @@ namespace Beyon2Reason.Services;
 /// Every unit wanders (it picks a new heading every few seconds, spread over the ticks) and is pushed away from
 /// neighbours closer than <see cref="SeparationRadius"/>. The cost is dominated by the neighbour search, which is what we benchmark.
 /// The same seed, unit count and number of ticks always give the same <see cref="ComputeStateHash"/>, whatever the degree of parallelism.
+/// Units can also be given move orders and follow flow fields around obstacles (see SimulationWorld.Orders.cs); the idle behaviour
+/// decides whether units without an order wander (stress test) or stand still (game).
 /// </summary>
-public sealed class SimulationWorld
+public sealed partial class SimulationWorld
 {
     public const float CellSize = 16f;
     public const float SeparationRadius = 16f;
@@ -42,11 +44,22 @@ public sealed class SimulationWorld
     float _secondsPerTick;
     byte[] _snapshotBeingWritten = Array.Empty<byte>();
 
-    public SimulationWorld(uint seed, int unitCount, float width, float height, int maximumDegreeOfParallelism = -1)
+    /// <param name="unitDefinitionCatalog">Gives the speed of every unit type. Without it the world has one generic type (index 0).</param>
+    public SimulationWorld(
+        uint seed,
+        int unitCount,
+        float width,
+        float height,
+        int maximumDegreeOfParallelism = -1,
+        IUnitDefinitionCatalog? unitDefinitionCatalog = null,
+        IdleBehavior idleBehavior = IdleBehavior.Wander)
     {
         Width = width;
         Height = height;
         Seed = seed;
+        _idleBehavior = idleBehavior;
+        _speedOfUnitType = SpeedOfEveryUnitType(unitDefinitionCatalog);
+        _navigationGrid = new NavigationGrid(width, height, NavigationCellSize);
         _spatialGrid = new SpatialGrid(width, height, CellSize);
         _parallelOptions = new ParallelOptions { MaxDegreeOfParallelism = maximumDegreeOfParallelism };
 
@@ -92,6 +105,7 @@ public sealed class SimulationWorld
         Array.Resize(ref _separationVelocityX, newCapacity);
         Array.Resize(ref _separationVelocityY, newCapacity);
         Array.Resize(ref _team, newCapacity);
+        GrowOrderArraysTo(newCapacity);
     }
 
     void SpawnUnit(int unitIndex)
@@ -103,6 +117,12 @@ public sealed class SimulationWorld
         ChooseNewHeading(unitIndex, SimulationRandom.HashValues(Seed, unitNumber, 4));
         _separationVelocityX[unitIndex] = 0;
         _separationVelocityY[unitIndex] = 0;
+        ClearOrderAndUnitType(unitIndex);
+        if (_idleBehavior == IdleBehavior.Stand)
+        {
+            _velocityX[unitIndex] = 0;
+            _velocityY[unitIndex] = 0;
+        }
     }
 
     /// <summary>Gives the unit a random direction and a speed between 30 and 60 world units per second.</summary>
@@ -137,6 +157,10 @@ public sealed class SimulationWorld
         var cellStartOffsets = _spatialGrid.CellStartOffsets;
         var unitIndicesSortedByCell = _spatialGrid.UnitIndicesSortedByCell;
         var cellIndexOfUnit = _spatialGrid.CellIndexOfUnit;
+        var orderKind = _orderKind;
+        var isSettled = _isSettled;
+        var flowFieldIndex = _flowFieldIndex;
+        var touchesSettledUnitOfUnit = _touchesSettledUnit;
         int columnCount = _spatialGrid.ColumnCount;
         int rowCount = _spatialGrid.RowCount;
         const float squaredRadius = SeparationRadius * SeparationRadius;
@@ -158,6 +182,11 @@ public sealed class SimulationWorld
             float pushX = 0;
             float pushY = 0;
 
+            // A unit that is still walking to its destination stops as soon as it touches a unit of its group that already stopped.
+            bool isStillWalking = orderKind[unitIndex] == OrderKind.Move && isSettled[unitIndex] == 0;
+            byte ownFlowFieldIndex = flowFieldIndex[unitIndex];
+            byte touchesSettledUnit = 0;
+
             for (int neighbourRow = firstRow; neighbourRow <= lastRow; neighbourRow++)
             {
                 for (int neighbourColumn = firstColumn; neighbourColumn <= lastColumn; neighbourColumn++)
@@ -178,6 +207,9 @@ public sealed class SimulationWorld
                         if (squaredDistance >= squaredRadius)
                             continue;
 
+                        if (isStillWalking && isSettled[otherUnitIndex] != 0 && flowFieldIndex[otherUnitIndex] == ownFlowFieldIndex)
+                            touchesSettledUnit = 1;
+
                         // Exactly on top of each other: there is no direction to push, so the lower index goes one way and the other goes the opposite way.
                         if (squaredDistance < 1e-8f)
                         {
@@ -195,6 +227,7 @@ public sealed class SimulationWorld
 
             separationVelocityX[unitIndex] = pushX * SeparationSpeedAtZeroDistance;
             separationVelocityY[unitIndex] = pushY * SeparationSpeedAtZeroDistance;
+            touchesSettledUnitOfUnit[unitIndex] = touchesSettledUnit;
         }
     }
 
@@ -212,12 +245,20 @@ public sealed class SimulationWorld
         float maximumPositionX = Width - 0.01f;
         float maximumPositionY = Height - 0.01f;
         uint tickNumber = (uint)TickNumber;
+        bool unitsWithoutOrderWander = _idleBehavior == IdleBehavior.Wander;
+        bool hasObstacles = _navigationGrid.HasObstacles;
 
         for (int unitIndex = firstUnitIndex; unitIndex < endUnitIndex; unitIndex++)
         {
-            // Each unit picks a new heading once every TicksBetweenNewHeadings ticks, and the units are spread over the ticks.
-            if ((tickNumber + (uint)unitIndex) % TicksBetweenNewHeadings == 0)
+            if (_orderKind[unitIndex] == OrderKind.Move)
+            {
+                SteerUnitAlongItsFlowField(unitIndex);
+            }
+            else if (unitsWithoutOrderWander && (tickNumber + (uint)unitIndex) % TicksBetweenNewHeadings == 0)
+            {
+                // Each unit picks a new heading once every TicksBetweenNewHeadings ticks, and the units are spread over the ticks.
                 ChooseNewHeading(unitIndex, SimulationRandom.HashValues(Seed, (uint)unitIndex, tickNumber));
+            }
 
             float newPositionX = positionX[unitIndex] + (velocityX[unitIndex] + separationVelocityX[unitIndex]) * secondsPerTick;
             float newPositionY = positionY[unitIndex] + (velocityY[unitIndex] + separationVelocityY[unitIndex]) * secondsPerTick;
@@ -244,6 +285,9 @@ public sealed class SimulationWorld
                 newPositionY = maximumPositionY;
                 velocityY[unitIndex] = -MathF.Abs(velocityY[unitIndex]);
             }
+
+            if (hasObstacles)
+                KeepOutOfObstacles(positionX[unitIndex], positionY[unitIndex], ref newPositionX, ref newPositionY);
 
             positionX[unitIndex] = newPositionX;
             positionY[unitIndex] = newPositionY;
@@ -291,7 +335,7 @@ public sealed class SimulationWorld
         {
             unitRecords[unitIndex].PositionX = _positionX[unitIndex];
             unitRecords[unitIndex].PositionY = _positionY[unitIndex];
-            unitRecords[unitIndex].TeamAndSpareBits = _team[unitIndex];
+            unitRecords[unitIndex].TeamAndSpareBits = _team[unitIndex] | ((uint)_unitTypeIndex[unitIndex] << SnapshotLayout.UnitTypeShift);
         }
     }
 

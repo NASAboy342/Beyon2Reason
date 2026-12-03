@@ -1,5 +1,6 @@
 using System.Runtime.InteropServices;
 using Beyon2Reason.Enums;
+using Beyon2Reason.Helper;
 using Beyon2Reason.Models;
 using Beyon2Reason.Services;
 
@@ -217,5 +218,77 @@ public class SimulationServiceTests
         Assert.That(information.MaximumUnitCount, Is.EqualTo(5000));
         Assert.That(information.WorldWidth, Is.EqualTo(512f));
         Assert.That(information.TicksPerSecond, Is.EqualTo(60));
+    }
+
+    // ---- move orders ----
+
+    static SimulationService CreateGameService(int unitCount) =>
+        new(
+            new SimulationOptions
+            {
+                InitialUnitCount = unitCount,
+                MaximumUnitCount = 5000,
+                TicksPerSecond = 60,
+                WorldSize = 512f,
+                MaximumDegreeOfParallelism = 2,
+                IdleBehavior = IdleBehavior.Stand,
+            },
+            UnitDefinitionCatalog.LoadFromFile(GameDataPaths.UnitDefinitionsFilePath()));
+
+    static float FarthestUnitDistanceFrom(ReadOnlyMemory<byte> snapshotData, float pointX, float pointY)
+    {
+        var unitRecords = MemoryMarshal.Cast<byte, UnitRecord>(snapshotData.Span.Slice(SnapshotLayout.HeaderBytes));
+        float farthestDistance = 0f;
+        foreach (var unitRecord in unitRecords)
+        {
+            float distance = MathF.Sqrt((unitRecord.PositionX - pointX) * (unitRecord.PositionX - pointX) + (unitRecord.PositionY - pointY) * (unitRecord.PositionY - pointY));
+            farthestDistance = Math.Max(farthestDistance, distance);
+        }
+        return farthestDistance;
+    }
+
+    [TestCase(-1f, 10f)]
+    [TestCase(10f, 512f)]
+    [TestCase(600f, 10f)]
+    public void MoveUnits_WithADestinationOutsideTheWorld_ThrowsArgumentException(float destinationX, float destinationY)
+    {
+        using var service = CreateGameService(10);
+
+        Assert.Throws<ArgumentException>(() => service.MoveUnits(null, destinationX, destinationY));
+    }
+
+    [Test]
+    public void MoveUnits_WithANegativeIndex_ThrowsArgumentException()
+    {
+        using var service = CreateGameService(10);
+
+        Assert.Throws<ArgumentException>(() => service.MoveUnits(new[] { 1, -2 }, 100f, 100f));
+    }
+
+    [Test]
+    public async Task MoveUnits_GathersTheUnitsAroundTheDestination_InTheSnapshots()
+    {
+        using var service = CreateGameService(40);
+        using var subscription = service.Subscribe();
+        long sequenceNumber = 0;
+        await WaitForNextHeader(service, sequenceNumber);
+
+        service.MoveUnits(null, 256f, 256f);
+
+        // Units walk 54 world units per second at most, the world is 512 wide, so about ten seconds are enough.
+        var timeout = DateTime.UtcNow.AddSeconds(30);
+        while (DateTime.UtcNow < timeout)
+        {
+            await service.WaitForSnapshotAsync(sequenceNumber, CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.That(service.TryAcquireLatestSnapshot(sequenceNumber, out var lease), Is.True);
+            using (lease)
+            {
+                sequenceNumber = lease.SequenceNumber;
+                float farthestDistance = FarthestUnitDistanceFrom(lease.Data, 256f, 256f);
+                if (farthestDistance < 100f)
+                    return;
+            }
+        }
+        Assert.Fail("the units never gathered around the destination");
     }
 }

@@ -43,6 +43,13 @@ public interface ISimulationService
 
     void Resume();
 
+    /// <summary>
+    /// Orders units to walk to a point (queued, applied at the start of the next tick). A null list means every unit.
+    /// Indices that do not exist when the order is applied are skipped.
+    /// </summary>
+    /// <exception cref="ArgumentException">The destination is outside the world or an index is negative.</exception>
+    void MoveUnits(IReadOnlyList<int>? unitIndices, float destinationX, float destinationY);
+
     /// <summary>Spawns every unit again with a new seed.</summary>
     void Reset();
 }
