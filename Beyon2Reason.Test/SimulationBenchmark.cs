@@ -107,4 +107,38 @@ public class SimulationBenchmark
         Array.Sort(tickMilliseconds);
         return tickMilliseconds[measuredTickCount / 2];
     }
+
+    /// <summary>
+    /// Two armies of raiders mixed in one area, all fighting (target search, shots, projectiles, deaths). Prints the median tick time
+    /// of ticks 100 to 130 of the fight and how many units are still alive then.
+    /// </summary>
+    [TestCase(10_000)]
+    [TestCase(100_000)]
+    public void FightTickTime(int unitCount)
+    {
+        var catalog = UnitDefinitionCatalog.LoadFromFile(GameDataPaths.UnitDefinitionsFilePath());
+        var rules = GameRulesService.LoadFromFile(GameDataPaths.GameRulesFilePath(), catalog).Rules;
+        int raiderTypeIndex = catalog.GetIndexOfIdentifier("raider");
+        float areaSide = Math.Min(4095f, MathF.Sqrt(unitCount * 600f)); // about 600 square units per unit
+
+        foreach (int threadCount in new[] { 1, Environment.ProcessorCount })
+        {
+            var world = new SimulationWorld(1, 0, 4096f, 4096f, threadCount, catalog, IdleBehavior.Stand, rules, combatEnabled: true);
+            var random = new Random(5);
+            for (int unitIndex = 0; unitIndex < unitCount; unitIndex++)
+            {
+                float positionX = 2048f - areaSide / 2 + (float)random.NextDouble() * areaSide;
+                float positionY = 2048f - areaSide / 2 + (float)random.NextDouble() * areaSide;
+                world.AddUnit(raiderTypeIndex, unitIndex % 2, positionX, positionY);
+            }
+
+            for (int tickIndex = 0; tickIndex < 100; tickIndex++)
+                world.AdvanceOneTick(SecondsPerTick);
+            double fightMedian = MedianTickMilliseconds(world, 30);
+
+            TestContext.Progress.WriteLine(
+                $"{unitCount,9:N0} units fighting, {threadCount,2} thread(s): tick median {fightMedian,7:F2} ms (33.33 ms budget), " +
+                $"{unitCount - world.DeadUnitCount:N0} alive, {world.ProjectileCount:N0} projectiles in the air");
+        }
+    }
 }

@@ -14,6 +14,9 @@ public record GameRules
 
     /// <summary>What every team can store before any storage building or unit adds to it.</summary>
     public ResourceAmount BaseStorage { get; init; } = new();
+
+    /// <summary>Fraction (0 to 1) of a dead unit's metal cost that its wreck holds. A balance placeholder: reclaiming wrecks is not built yet.</summary>
+    public float WreckMetalFraction { get; init; }
     public IReadOnlyList<MetalSpot> MetalSpots { get; init; } = Array.Empty<MetalSpot>();
     public CommanderRespawnRules CommanderRespawn { get; init; } = new();
     public DominanceSettings Dominance { get; init; } = new();

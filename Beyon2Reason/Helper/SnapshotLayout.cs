@@ -17,6 +17,12 @@ public static class SnapshotLayout
     /// <summary>In a unit's third word the team is in bits 0 to 7 and the unit type index (its position in unitDefinitions.json) in bits 8 to 23.</summary>
     public const int UnitTypeShift = 8;
 
+    /// <summary>Bit 31 of a unit's third word: the slot is a dead unit (it will be reused by a later unit). The UI must not draw it.</summary>
+    public const uint DeadFlag = 1u << 31;
+
+    /// <summary>Bit 30 of a unit's third word: the unit is a building site that is not finished yet.</summary>
+    public const uint UnderConstructionFlag = 1u << 30;
+
     static SnapshotLayout()
     {
         if (!BitConverter.IsLittleEndian)

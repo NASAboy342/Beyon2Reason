@@ -250,4 +250,15 @@ public class GameRulesServiceTests
 
         Assert.That(exception.Message, Does.Contain("baseStorage.metal cannot be negative"));
     }
+
+    [TestCase(-0.1f)]
+    [TestCase(1.5f)]
+    public void Constructor_WithAWreckFractionOutsideZeroToOne_Throws(float fraction)
+    {
+        var gameRules = ValidGameData.Rules() with { WreckMetalFraction = fraction };
+
+        var exception = CreateServiceExpectingFailure(gameRules);
+
+        Assert.That(exception.Message, Does.Contain("wreckMetalFraction must be between 0 and 1"));
+    }
 }

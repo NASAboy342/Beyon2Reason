@@ -113,6 +113,37 @@ public sealed partial class SimulationWorld
             (_convertersOfTeam[team] ??= new List<int>()).Add(unitIndex);
     }
 
+    /// <summary>The opposite of <see cref="RegisterCompletedUnit"/>, for a unit that died: its income, upkeep and storage no longer count.</summary>
+    void UnregisterCompletedUnit(int unitIndex)
+    {
+        var unitDefinition = _unitDefinitions[_unitTypeIndex[unitIndex]];
+        int team = _team[unitIndex];
+
+        _metalIncomePerSecond[team] -= unitDefinition.MetalIncomePerSecond;
+        _energyIncomePerSecond[team] -= unitDefinition.EnergyIncomePerSecond;
+        _energyUpkeepPerSecond[team] -= unitDefinition.EnergyUpkeepPerSecond;
+        _metalStorage[team] -= unitDefinition.MetalStorage;
+        _energyStorage[team] -= unitDefinition.EnergyStorage;
+
+        int metalSpotIndex = _metalSpotOfUnit[unitIndex];
+        if (unitDefinition.MetalSpotMultiplier > 0 && metalSpotIndex >= 0)
+            _metalIncomePerSecond[team] -= _gameRules!.MetalSpots[metalSpotIndex].MetalPerSecond * unitDefinition.MetalSpotMultiplier;
+
+        _convertersOfTeam[team]?.Remove(unitIndex);
+        FreeMetalSpotOf(unitIndex);
+    }
+
+    /// <summary>The metal spot reserved or used by this unit becomes free again.</summary>
+    void FreeMetalSpotOf(int unitIndex)
+    {
+        int metalSpotIndex = _metalSpotOfUnit[unitIndex];
+        if (metalSpotIndex < 0)
+            return;
+
+        _metalSpotOccupant[metalSpotIndex] = -1;
+        _metalSpotOfUnit[unitIndex] = -1;
+    }
+
     /// <summary>An extractor produces what its metal spot gives times its multiplier. One that is not on a free metal spot produces nothing.</summary>
     void RegisterExtractor(int unitIndex, UnitDefinition unitDefinition, int team)
     {

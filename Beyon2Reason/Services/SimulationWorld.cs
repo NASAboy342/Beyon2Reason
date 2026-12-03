@@ -53,7 +53,8 @@ public sealed partial class SimulationWorld
         int maximumDegreeOfParallelism = -1,
         IUnitDefinitionCatalog? unitDefinitionCatalog = null,
         IdleBehavior idleBehavior = IdleBehavior.Wander,
-        GameRules? gameRules = null)
+        GameRules? gameRules = null,
+        bool combatEnabled = false)
     {
         Width = width;
         Height = height;
@@ -61,6 +62,7 @@ public sealed partial class SimulationWorld
         _idleBehavior = idleBehavior;
         _speedOfUnitType = SpeedOfEveryUnitType(unitDefinitionCatalog);
         InitializeEconomy(unitDefinitionCatalog, gameRules);
+        InitializeCombat(combatEnabled);
         _navigationGrid = new NavigationGrid(width, height, NavigationCellSize);
         _spatialGrid = new SpatialGrid(width, height, CellSize);
         _parallelOptions = new ParallelOptions { MaxDegreeOfParallelism = maximumDegreeOfParallelism };
@@ -142,10 +144,11 @@ public sealed partial class SimulationWorld
         _secondsPerTick = secondsPerTick;
         int chunkCount = (UnitCount + UnitsPerChunk - 1) / UnitsPerChunk;
 
-        _spatialGrid.Build(_positionX, _positionY, UnitCount);                                // one thread: counting sort
+        _spatialGrid.Build(_positionX, _positionY, UnitCount, _deadUnitCount > 0 ? _isAlive : null); // one thread: counting sort
         Parallel.For(0, chunkCount, _parallelOptions, _computeSeparationForOneChunk);       // reads positions, writes separation
         Parallel.For(0, chunkCount, _parallelOptions, _moveUnitsOfOneChunk);                // writes positions
         AdvanceEconomyAndConstruction(secondsPerTick);                                      // one thread: income, building, production
+        AdvanceCombat(secondsPerTick);                                                      // targets (parallel), shots, projectiles, deaths (serial)
         TickNumber++;
     }
 
@@ -164,12 +167,22 @@ public sealed partial class SimulationWorld
         var isSettled = _isSettled;
         var flowFieldIndex = _flowFieldIndex;
         var touchesSettledUnitOfUnit = _touchesSettledUnit;
+        var isAlive = _isAlive;
+        bool checkAlive = _deadUnitCount > 0;
         int columnCount = _spatialGrid.ColumnCount;
         int rowCount = _spatialGrid.RowCount;
         const float squaredRadius = SeparationRadius * SeparationRadius;
 
         for (int unitIndex = firstUnitIndex; unitIndex < endUnitIndex; unitIndex++)
         {
+            if (checkAlive && isAlive[unitIndex] == 0)
+            {
+                separationVelocityX[unitIndex] = 0;
+                separationVelocityY[unitIndex] = 0;
+                touchesSettledUnitOfUnit[unitIndex] = 0;
+                continue; // a dead slot neither pushes nor is pushed
+            }
+
             float ownPositionX = positionX[unitIndex];
             float ownPositionY = positionY[unitIndex];
             int ownCellIndex = cellIndexOfUnit[unitIndex];
@@ -250,9 +263,13 @@ public sealed partial class SimulationWorld
         uint tickNumber = (uint)TickNumber;
         bool unitsWithoutOrderWander = _idleBehavior == IdleBehavior.Wander;
         bool hasObstacles = _navigationGrid.HasObstacles;
+        bool checkAlive = _deadUnitCount > 0;
 
         for (int unitIndex = firstUnitIndex; unitIndex < endUnitIndex; unitIndex++)
         {
+            if (checkAlive && _isAlive[unitIndex] == 0)
+                continue;
+
             if (_orderKind[unitIndex] == OrderKind.Move)
             {
                 SteerUnitAlongItsFlowField(unitIndex);
@@ -334,11 +351,22 @@ public sealed partial class SimulationWorld
         int firstUnitIndex = chunkIndex * UnitsPerChunk;
         int endUnitIndex = Math.Min(UnitCount, firstUnitIndex + UnitsPerChunk);
 
+        bool markDeadAndSites = _deadUnitCount > 0 || _siteCount > 0;
+
         for (int unitIndex = firstUnitIndex; unitIndex < endUnitIndex; unitIndex++)
         {
+            uint teamAndType = _team[unitIndex] | ((uint)_unitTypeIndex[unitIndex] << SnapshotLayout.UnitTypeShift);
+            if (markDeadAndSites)
+            {
+                if (_isAlive[unitIndex] == 0)
+                    teamAndType |= SnapshotLayout.DeadFlag;
+                else if (_buildProgress[unitIndex] < 1f)
+                    teamAndType |= SnapshotLayout.UnderConstructionFlag;
+            }
+
             unitRecords[unitIndex].PositionX = _positionX[unitIndex];
             unitRecords[unitIndex].PositionY = _positionY[unitIndex];
-            unitRecords[unitIndex].TeamAndSpareBits = _team[unitIndex] | ((uint)_unitTypeIndex[unitIndex] << SnapshotLayout.UnitTypeShift);
+            unitRecords[unitIndex].TeamAndSpareBits = teamAndType;
         }
     }
 
@@ -350,6 +378,11 @@ public sealed partial class SimulationWorld
         {
             hash = (hash ^ BitConverter.SingleToUInt32Bits(_positionX[unitIndex])) * 1099511628211UL;
             hash = (hash ^ BitConverter.SingleToUInt32Bits(_positionY[unitIndex])) * 1099511628211UL;
+            if (_combatEnabled)
+            {
+                hash = (hash ^ BitConverter.SingleToUInt32Bits(_health[unitIndex])) * 1099511628211UL;
+                hash = (hash ^ _isAlive[unitIndex]) * 1099511628211UL;
+            }
         }
         return hash;
     }

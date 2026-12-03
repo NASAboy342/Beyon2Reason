@@ -35,7 +35,8 @@ public sealed class SpatialGrid
         return row * ColumnCount + column;
     }
 
-    public void Build(float[] positionsX, float[] positionsY, int unitCount)
+    /// <param name="isAlive">When given, units whose entry is 0 are left out of the grid (dead slots).</param>
+    public void Build(float[] positionsX, float[] positionsY, int unitCount, byte[]? isAlive = null)
     {
         if (UnitIndicesSortedByCell.Length < unitCount)
         {
@@ -50,6 +51,9 @@ public sealed class SpatialGrid
         // Step 1: count how many units are in each cell.
         for (int unitIndex = 0; unitIndex < unitCount; unitIndex++)
         {
+            if (isAlive is not null && isAlive[unitIndex] == 0)
+                continue;
+
             int cellIndex = CellIndexAt(positionsX[unitIndex], positionsY[unitIndex]);
             cellIndexOfUnit[unitIndex] = cellIndex;
             cellStartOffsets[cellIndex + 1]++;
@@ -63,6 +67,11 @@ public sealed class SpatialGrid
         Array.Copy(cellStartOffsets, _nextFreeSlotInCell, _nextFreeSlotInCell.Length);
         var unitIndicesSortedByCell = UnitIndicesSortedByCell;
         for (int unitIndex = 0; unitIndex < unitCount; unitIndex++)
+        {
+            if (isAlive is not null && isAlive[unitIndex] == 0)
+                continue;
+
             unitIndicesSortedByCell[_nextFreeSlotInCell[cellIndexOfUnit[unitIndex]]++] = unitIndex;
+        }
     }
 }

@@ -130,7 +130,7 @@ public sealed partial class SimulationWorld
     /// <summary>Sends builders to help with a structure that is being built.</summary>
     public OrderRejection TryIssueAssistOrder(IReadOnlyList<int>? builderIndices, int targetUnitIndex)
     {
-        if (targetUnitIndex < 0 || targetUnitIndex >= UnitCount)
+        if (!IsAlive(targetUnitIndex))
             return OrderRejection.UnitDoesNotExist;
         if (_buildProgress[targetUnitIndex] >= 1f)
             return OrderRejection.TargetIsNotUnderConstruction;
@@ -148,7 +148,7 @@ public sealed partial class SimulationWorld
     /// <summary>Adds units of one type to the end of a factory's queue.</summary>
     public OrderRejection TryEnqueueProduction(int factoryIndex, int unitTypeIndex, int count)
     {
-        if (factoryIndex < 0 || factoryIndex >= UnitCount)
+        if (!IsAlive(factoryIndex))
             return OrderRejection.UnitDoesNotExist;
         if (_unitDefinitions.Length == 0 || _unitDefinitions[_unitTypeIndex[factoryIndex]].Kind != UnitKind.Factory || _buildProgress[factoryIndex] < 1f)
             return OrderRejection.NotAFactory;
@@ -189,7 +189,7 @@ public sealed partial class SimulationWorld
 
         void ConsiderUnit(int unitIndex)
         {
-            if (unitIndex < 0 || unitIndex >= UnitCount || _buildProgress[unitIndex] < 1f)
+            if (!IsAlive(unitIndex) || _buildProgress[unitIndex] < 1f)
                 return;
             if (_unitDefinitions[_unitTypeIndex[unitIndex]].BuildPower <= 0 || !isEligible(unitIndex))
                 return;
@@ -249,7 +249,7 @@ public sealed partial class SimulationWorld
         {
             int builderIndex = _activeBuilders[position];
             int siteIndex = _buildTarget[builderIndex];
-            bool hasWork = siteIndex >= 0 && siteIndex < UnitCount && _buildProgress[siteIndex] < 1f;
+            bool hasWork = _isAlive[builderIndex] != 0 && IsAlive(siteIndex) && _buildProgress[siteIndex] < 1f;
             if (!hasWork)
             {
                 _buildTarget[builderIndex] = NoBuildTarget;
@@ -273,7 +273,7 @@ public sealed partial class SimulationWorld
         for (int position = 0; position < _activeFactories.Count; position++)
         {
             int factoryIndex = _activeFactories[position];
-            if (!_productionQueueOfFactory.TryGetValue(factoryIndex, out var queue) || queue.Count == 0)
+            if (_isAlive[factoryIndex] == 0 || !_productionQueueOfFactory.TryGetValue(factoryIndex, out var queue) || queue.Count == 0)
             {
                 _isActiveFactory[factoryIndex] = 0;
                 continue;
@@ -354,7 +354,10 @@ public sealed partial class SimulationWorld
             {
                 _buildProgress[unitIndex] = finishes ? 1f : _buildProgress[unitIndex] + grantedProgress;
                 if (finishes)
+                {
+                    _siteCount--;
                     RegisterCompletedUnit(unitIndex);
+                }
             }
             else
             {

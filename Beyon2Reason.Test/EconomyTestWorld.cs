@@ -18,6 +18,10 @@ public static class EconomyTestWorld
     public static SimulationWorld Create(int maximumDegreeOfParallelism = -1, bool withRules = true) =>
         new(1, 0, Rules.MapWidth, Rules.MapHeight, maximumDegreeOfParallelism, Catalog, IdleBehavior.Stand, withRules ? Rules : null);
 
+    /// <summary>A game world in which armed units shoot units of other teams.</summary>
+    public static SimulationWorld CreateWithCombat(int maximumDegreeOfParallelism = -1) =>
+        new(1, 0, Rules.MapWidth, Rules.MapHeight, maximumDegreeOfParallelism, Catalog, IdleBehavior.Stand, Rules, combatEnabled: true);
+
     public static void Advance(SimulationWorld world, int tickCount)
     {
         for (int tickIndex = 0; tickIndex < tickCount; tickIndex++)

@@ -14,6 +14,9 @@ public record SimulationOptions
     /// <summary>Wander is the stress-test default (the UI demo and the benchmark); the game uses Stand.</summary>
     public IdleBehavior IdleBehavior { get; init; } = IdleBehavior.Wander;
 
+    /// <summary>Whether armed units shoot each other. Off for the wandering UI demo, on for the game.</summary>
+    public bool CombatEnabled { get; init; }
+
     /// <summary>-1 means "use every processor core".</summary>
     public int MaximumDegreeOfParallelism { get; init; } = -1;
 }

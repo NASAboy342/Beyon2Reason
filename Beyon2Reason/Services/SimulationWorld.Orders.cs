@@ -62,6 +62,7 @@ public sealed partial class SimulationWorld
         Array.Resize(ref _isSettled, newCapacity);
         Array.Resize(ref _touchesSettledUnit, newCapacity);
         GrowConstructionArraysTo(newCapacity);
+        GrowCombatArraysTo(newCapacity);
     }
 
     void ClearOrderAndUnitType(int unitIndex)
@@ -69,6 +70,7 @@ public sealed partial class SimulationWorld
         _unitTypeIndex[unitIndex] = 0;
         ClearOrder(unitIndex);
         ResetConstructionState(unitIndex);
+        ResetCombatState(unitIndex);
     }
 
     void ClearOrder(int unitIndex)
@@ -95,8 +97,10 @@ public sealed partial class SimulationWorld
     /// <summary>The unit is completed when the build progress is 1 (its income and storage then count); below 1 it is a building site.</summary>
     int AddUnitWithProgress(int unitTypeIndex, int team, float positionX, float positionY, float buildProgress)
     {
-        int unitIndex = UnitCount;
-        if (unitIndex >= _positionX.Length)
+        // A slot of a dead unit is reused first (last dead, first reused), otherwise the list grows by one.
+        bool reusesDeadSlot = _freeSlots.Count > 0;
+        int unitIndex = reusesDeadSlot ? _freeSlots.Pop() : UnitCount;
+        if (!reusesDeadSlot && unitIndex >= _positionX.Length)
             GrowArraysToHold(unitIndex + 1);
 
         _positionX[unitIndex] = positionX;
@@ -110,7 +114,13 @@ public sealed partial class SimulationWorld
         ResetConstructionState(unitIndex);
         _unitTypeIndex[unitIndex] = (ushort)unitTypeIndex;
         _buildProgress[unitIndex] = buildProgress;
-        UnitCount++;
+        ResetCombatState(unitIndex);
+        if (buildProgress < 1f)
+            _siteCount++;
+        if (reusesDeadSlot)
+            _deadUnitCount--;
+        else
+            UnitCount++;
         if (buildProgress >= 1f && _unitDefinitions.Length > 0)
             RegisterCompletedUnit(unitIndex);
         return unitIndex;
@@ -169,7 +179,7 @@ public sealed partial class SimulationWorld
 
     int GiveMoveOrder(int unitIndex, float destinationX, float destinationY, byte flowFieldIndex)
     {
-        if (_speedOfUnitType[_unitTypeIndex[unitIndex]] <= 0)
+        if (_isAlive[unitIndex] == 0 || _speedOfUnitType[_unitTypeIndex[unitIndex]] <= 0)
             return 0;
 
         _buildTarget[unitIndex] = NoBuildTarget; // walking somewhere else ends any building work

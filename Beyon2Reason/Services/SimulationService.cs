@@ -53,7 +53,8 @@ public sealed class SimulationService : ISimulationService, IDisposable
             options.MaximumDegreeOfParallelism,
             unitDefinitionCatalog,
             options.IdleBehavior,
-            gameRulesService?.Rules);
+            gameRulesService?.Rules,
+            options.CombatEnabled);
 
         for (int slotIndex = 0; slotIndex < SnapshotRingSize; slotIndex++)
             _snapshotRing[slotIndex] = new SnapshotSlot();

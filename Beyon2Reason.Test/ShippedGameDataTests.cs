@@ -160,4 +160,22 @@ public class ShippedGameDataTests
             }
         }
     }
+
+    [Test]
+    public void Rules_AWreckHoldsAFractionOfTheMetalCost()
+    {
+        Assert.That(_gameRulesService.Rules.WreckMetalFraction, Is.InRange(0.01f, 1f));
+    }
+
+    [Test]
+    public void UnitDefinitions_EveryCombatUnitHasAWeaponThatCanReachSomething()
+    {
+        foreach (var unitDefinition in _unitDefinitions().Where(unitDefinition => unitDefinition.Kind == UnitKind.CombatUnit))
+        {
+            Assert.That(unitDefinition.Weapons, Is.Not.Empty, unitDefinition.Identifier);
+            Assert.That(unitDefinition.Weapons[0].Range, Is.GreaterThan(unitDefinition.Radius), unitDefinition.Identifier);
+        }
+    }
+
+    private IEnumerable<Beyon2Reason.Models.UnitDefinition> _unitDefinitions() => _unitDefinitionCatalog.UnitDefinitions;
 }

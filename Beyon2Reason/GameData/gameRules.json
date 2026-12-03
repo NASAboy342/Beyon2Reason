@@ -25,6 +25,7 @@
     "metal": 500,
     "energy": 500
   },
+  "wreckMetalFraction": 0.5,
   "metalSpots": [
     {
       "positionX": 400,

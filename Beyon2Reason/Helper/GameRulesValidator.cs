@@ -17,6 +17,7 @@ public static class GameRulesValidator
         CheckTeamStarts(gameRules, problems);
         CheckResources("startingResources", gameRules.StartingResources, problems);
         CheckResources("baseStorage", gameRules.BaseStorage, problems);
+        RequireFraction("wreckMetalFraction", gameRules.WreckMetalFraction, problems);
         CheckMetalSpots(gameRules, problems);
         CheckCommanderRespawn(gameRules.CommanderRespawn, problems);
         CheckDominance(gameRules.Dominance, problems);
