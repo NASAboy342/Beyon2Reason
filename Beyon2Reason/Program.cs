@@ -16,7 +16,22 @@ var serviceCollection = new ServiceCollection();
 serviceCollection.AddSingleton<IApplicationInformationService, ApplicationInformationService>();
 serviceCollection.AddSingleton(new SimulationOptions());
 serviceCollection.AddSingleton<ISimulationService, SimulationService>();
+serviceCollection.AddSingleton<IUnitDefinitionCatalog>(_ => UnitDefinitionCatalog.LoadFromFile(GameDataPaths.UnitDefinitionsFilePath()));
+serviceCollection.AddSingleton<IGameRulesService>(serviceProvider =>
+    GameRulesService.LoadFromFile(GameDataPaths.GameRulesFilePath(), serviceProvider.GetRequiredService<IUnitDefinitionCatalog>()));
 var serviceProvider = serviceCollection.BuildServiceProvider();
+
+// Load the game data now so a broken data file stops the start with a clear message instead of failing later.
+try
+{
+    serviceProvider.GetRequiredService<IGameRulesService>();
+}
+catch (InvalidOperationException exception)
+{
+    Console.Error.WriteLine(exception.Message);
+    Environment.ExitCode = 1;
+    return;
+}
 
 string applicationUrl;
 #if DEBUG
@@ -43,6 +58,7 @@ applicationUrl = $"{baseUrl}/index.html?v={DateTimeOffset.UtcNow.ToUnixTimeSecon
 
 webApplication.MapApplicationEndpoints(serviceProvider.GetRequiredService<IApplicationInformationService>());
 webApplication.MapSimulationEndpoints(serviceProvider.GetRequiredService<ISimulationService>());
+webApplication.MapGameEndpoints(serviceProvider.GetRequiredService<IUnitDefinitionCatalog>(), serviceProvider.GetRequiredService<IGameRulesService>());
 
 var window = new PhotinoWindow()
     .SetTitle("Beyon2Reason")

@@ -1,6 +1,6 @@
 # Beyon2Reason — game plan (2D, inspired by Beyond All Reason)
 
-Status: plan only, nothing built yet. Written 2026-12-03.
+Status: M0 done (data and rules); M1 next. Written 2026-12-03.
 
 ## 0. Design pillar: war without reason
 
