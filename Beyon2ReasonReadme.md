@@ -1,0 +1,56 @@
+# Beyon2Reason
+
+Desktop prototype (Photino + Vue) for pushing C# to simulate and stream thousands of units in real time.
+
+## Prerequisites
+- .NET 8 SDK
+- Node.js 22+ (the Vue scaffold requires `^22.18 || >=24.12`)
+- macOS or Windows
+
+## Run locally
+<!-- run-test reads this section. One block per process; `ready` is the URL to poll. -->
+
+| Process | Directory | Command | Port | Ready check |
+|---|---|---|---|---|
+| frontend | `Beyon2Reason/UserInterface` | `npm run dev` | 5173 | `http://localhost:5173` |
+| backend  | `Beyon2Reason` | `dotnet run` | 8000 (or a random free port, see below) | `http://localhost:<port>/api/health` |
+
+First time: `npm install` in `Beyon2Reason/UserInterface` (a `.npmrc` there sets `legacy-peer-deps=true`, see Notes).
+Logs: `$TMPDIR/beyon2reason-frontend.log`, `$TMPDIR/beyon2reason-backend.log`
+`dotnet run` (Debug) opens the native window pointed at the Vite dev server.
+
+The Debug backend binds 8000 (or `BEYON2REASON_PORT`) if free, else up to 5 random free ports, else exits with a message.
+The chosen port is written to `<temp>/beyon2reason-api-port`; the Vite proxy reads it per request.
+
+## Using the app
+- **Simulation** (sidebar): live view of the C# simulation. Choose how many units (1k–1M), Pause/Resume, Reset, Fit view. Drag to pan, scroll to zoom. With the canvas focused: Space or Enter pause/resume, R reset, F fit. Right-click the canvas for the same actions.
+- The overlay shows the server tick time and how much of the 33 ms tick budget it uses (red above 100 %), snapshots per second, data rate and render fps.
+- The simulation only runs while the Simulation view is open (it sleeps when nobody is watching).
+
+## Benchmark (no UI)
+`dotnet test -c Release --filter "Category=Benchmark" --logger "console;verbosity=detailed"` prints the tick time for 10k … 1M units, on 1 thread and on all cores. Use Release: Debug numbers are 3–4× worse.
+
+## Stop locally
+Use the `stop-test` skill. Ports: 5173, 8000 (or the one in `<temp>/beyon2reason-api-port`). Process match: `bin/Debug/net8.0/Beyon2Reason`.
+
+## Tests
+- Backend: `dotnet test` (NUnit + NSubstitute, project `Beyon2Reason.Test`)
+- Frontend unit: `npm run test:unit` (in `Beyon2Reason/UserInterface`)
+- Frontend e2e: `npx playwright test` (app must be running; `npx playwright install chromium webkit` once). They run one at a time (`workers: 1`) because they share one real simulation. Headless Chromium draws WebGL in software (SwiftShader), so the render fps it shows says nothing about a real GPU.
+
+## Build
+```
+cd Beyon2Reason/UserInterface && npm run build        # dist/
+```
+Packaging (copy `dist/` into `Beyon2Reason/Resources/wwwroot` and `Beyon2Reason/wwwroot`, `dotnet publish -c Release`) is added by `setup-deploy`.
+
+## Deploy
+<!-- deploy reads this section. Filled in by setup-deploy. -->
+TBD — run `setup-deploy`.
+
+## Versioning
+Single source of truth: `<Version>` in `Beyon2Reason/Beyon2Reason.csproj`.
+
+## Notes
+- `npm install` fails with npm 11.5 (`Cannot read properties of null (reading 'edgesOut')`) on the freshly scaffolded dependency set; `legacy-peer-deps=true` in `UserInterface/.npmrc` is the workaround.
+- No app icon yet (`Beyon2Reason/AppIcon/` is empty): add `app.ico` (Windows) and `app.icns` (macOS), then set `<ApplicationIcon>` and `SetIconFile`.

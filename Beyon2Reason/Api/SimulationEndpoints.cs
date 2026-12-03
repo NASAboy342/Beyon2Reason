@@ -1,0 +1,174 @@
+using System.Net.WebSockets;
+using System.Text;
+using Beyon2Reason.Helper;
+using Beyon2Reason.Models;
+using Beyon2Reason.Services;
+using Newtonsoft.Json;
+
+namespace Beyon2Reason.Api;
+
+public static class SimulationEndpoints
+{
+    const int MaximumClientMessageBytes = 4096;
+
+    public static void MapSimulationEndpoints(this WebApplication webApplication, ISimulationService service)
+    {
+        webApplication.MapGet("/api/sim/info", () =>
+            EndpointHelpers.Try(() => Task.FromResult(JsonHelper.Ok(service.GetInformation()))));
+
+        webApplication.UseWebSockets(new WebSocketOptions { KeepAliveInterval = TimeSpan.FromSeconds(20) });
+        webApplication.Map("/sim", async (HttpContext httpContext) =>
+        {
+            if (!httpContext.WebSockets.IsWebSocketRequest)
+            {
+                httpContext.Response.StatusCode = StatusCodes.Status400BadRequest;
+                await httpContext.Response.WriteAsync("WebSocket upgrade required.");
+                return;
+            }
+
+            using var webSocket = await httpContext.WebSockets.AcceptWebSocketAsync();
+            await ServeClientAsync(webSocket, service, httpContext.RequestAborted);
+        });
+    }
+
+    static async Task ServeClientAsync(WebSocket webSocket, ISimulationService service, CancellationToken requestAborted)
+    {
+        using var subscription = service.Subscribe();
+        using var cancellationSource = CancellationTokenSource.CreateLinkedTokenSource(requestAborted);
+
+        // A WebSocket allows only one send at a time: snapshots and error messages share one lock.
+        var sendLock = new SemaphoreSlim(1, 1);
+
+        var sendTask = SendSnapshotsAsync(webSocket, service, sendLock, cancellationSource.Token);
+        var receiveTask = ReceiveCommandsAsync(webSocket, service, sendLock, cancellationSource.Token);
+
+        await Task.WhenAny(sendTask, receiveTask);
+        cancellationSource.Cancel();
+
+        try
+        {
+            await Task.WhenAll(sendTask, receiveTask);
+        }
+        catch
+        {
+            // The client went away: there is nothing to report.
+        }
+    }
+
+    static async Task SendSnapshotsAsync(WebSocket webSocket, ISimulationService service, SemaphoreSlim sendLock, CancellationToken cancellationToken)
+    {
+        long lastSentSequenceNumber = 0;
+
+        while (webSocket.State == WebSocketState.Open && !cancellationToken.IsCancellationRequested)
+        {
+            await service.WaitForSnapshotAsync(lastSentSequenceNumber, cancellationToken);
+
+            if (!service.TryAcquireLatestSnapshot(lastSentSequenceNumber, out var lease))
+                continue;
+
+            using (lease)
+            {
+                lastSentSequenceNumber = lease.SequenceNumber;
+
+                await sendLock.WaitAsync(cancellationToken);
+                try
+                {
+                    await webSocket.SendAsync(lease.Data, WebSocketMessageType.Binary, true, cancellationToken);
+                }
+                finally
+                {
+                    sendLock.Release();
+                }
+            }
+        }
+    }
+
+    static async Task ReceiveCommandsAsync(WebSocket webSocket, ISimulationService service, SemaphoreSlim sendLock, CancellationToken cancellationToken)
+    {
+        var receiveBuffer = new byte[MaximumClientMessageBytes];
+
+        while (webSocket.State == WebSocketState.Open && !cancellationToken.IsCancellationRequested)
+        {
+            var receiveResult = await webSocket.ReceiveAsync(receiveBuffer, cancellationToken);
+
+            if (receiveResult.MessageType == WebSocketMessageType.Close)
+            {
+                await webSocket.CloseOutputAsync(WebSocketCloseStatus.NormalClosure, null, CancellationToken.None);
+                return;
+            }
+
+            if (!receiveResult.EndOfMessage)
+            {
+                await webSocket.CloseAsync(WebSocketCloseStatus.MessageTooBig, "Command too large.", CancellationToken.None);
+                return;
+            }
+
+            if (receiveResult.MessageType != WebSocketMessageType.Text)
+            {
+                await SendTextAsync(webSocket, sendLock, CreateErrorMessage("Commands are JSON text frames."), cancellationToken);
+                continue;
+            }
+
+            string commandJson = Encoding.UTF8.GetString(receiveBuffer, 0, receiveResult.Count);
+            string? errorMessage = ApplyCommand(service, commandJson);
+            if (errorMessage is not null)
+                await SendTextAsync(webSocket, sendLock, CreateErrorMessage(errorMessage), cancellationToken);
+        }
+    }
+
+    /// <summary>Returns an error message, or null when the command was accepted.</summary>
+    static string? ApplyCommand(ISimulationService service, string commandJson)
+    {
+        SimulationCommand? command;
+        try
+        {
+            command = JsonHelper.Deserialize<SimulationCommand>(commandJson);
+        }
+        catch (JsonException)
+        {
+            return "Invalid JSON.";
+        }
+
+        try
+        {
+            switch (command?.Type?.ToLowerInvariant())
+            {
+                case "setcount":
+                    if (command.Count is null)
+                        return "setCount needs a count.";
+                    service.SetUnitCount(command.Count.Value);
+                    return null;
+                case "pause":
+                    service.Pause();
+                    return null;
+                case "resume":
+                    service.Resume();
+                    return null;
+                case "reset":
+                    service.Reset();
+                    return null;
+                default:
+                    return $"Unknown command '{command?.Type}'.";
+            }
+        }
+        catch (ArgumentException exception)
+        {
+            return exception.Message;
+        }
+    }
+
+    static string CreateErrorMessage(string message) => JsonHelper.Serialize(new { type = "error", message });
+
+    static async Task SendTextAsync(WebSocket webSocket, SemaphoreSlim sendLock, string text, CancellationToken cancellationToken)
+    {
+        await sendLock.WaitAsync(cancellationToken);
+        try
+        {
+            await webSocket.SendAsync(Encoding.UTF8.GetBytes(text), WebSocketMessageType.Text, true, cancellationToken);
+        }
+        finally
+        {
+            sendLock.Release();
+        }
+    }
+}

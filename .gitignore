@@ -1,0 +1,19 @@
+# .NET
+bin/
+obj/
+*.user
+Deployed/
+
+# Node
+node_modules/
+dist/
+*.tsbuildinfo
+
+# Test output
+test-results/
+playwright-report/
+
+# Local / secrets
+.env*
+*.local
+.DS_Store

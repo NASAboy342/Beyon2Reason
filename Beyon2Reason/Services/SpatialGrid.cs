@@ -1,0 +1,68 @@
+namespace Beyon2Reason.Services;
+
+/// <summary>
+/// A uniform grid rebuilt every tick with a counting sort. After <see cref="Build"/>, the units of one cell are
+/// UnitIndicesSortedByCell[CellStartOffsets[cell] .. CellStartOffsets[cell + 1]).
+/// There are no per-cell lists and nothing is allocated once the arrays have grown.
+/// </summary>
+public sealed class SpatialGrid
+{
+    public int ColumnCount { get; }
+    public int RowCount { get; }
+    public float CellSize { get; }
+    public int[] CellStartOffsets { get; }
+    public int[] UnitIndicesSortedByCell = Array.Empty<int>();
+    public int[] CellIndexOfUnit = Array.Empty<int>();
+
+    readonly float _inverseCellSize;
+    readonly int[] _nextFreeSlotInCell;
+
+    public SpatialGrid(float worldWidth, float worldHeight, float cellSize)
+    {
+        CellSize = cellSize;
+        _inverseCellSize = 1f / cellSize;
+        ColumnCount = Math.Max(1, (int)MathF.Ceiling(worldWidth / cellSize));
+        RowCount = Math.Max(1, (int)MathF.Ceiling(worldHeight / cellSize));
+        CellStartOffsets = new int[ColumnCount * RowCount + 1];
+        _nextFreeSlotInCell = new int[ColumnCount * RowCount];
+    }
+
+    /// <summary>The cell that contains the position. Positions outside the world are put in the nearest edge cell.</summary>
+    public int CellIndexAt(float positionX, float positionY)
+    {
+        int column = Math.Clamp((int)(positionX * _inverseCellSize), 0, ColumnCount - 1);
+        int row = Math.Clamp((int)(positionY * _inverseCellSize), 0, RowCount - 1);
+        return row * ColumnCount + column;
+    }
+
+    public void Build(float[] positionsX, float[] positionsY, int unitCount)
+    {
+        if (UnitIndicesSortedByCell.Length < unitCount)
+        {
+            UnitIndicesSortedByCell = new int[unitCount];
+            CellIndexOfUnit = new int[unitCount];
+        }
+
+        Array.Clear(CellStartOffsets);
+        var cellIndexOfUnit = CellIndexOfUnit;
+        var cellStartOffsets = CellStartOffsets;
+
+        // Step 1: count how many units are in each cell.
+        for (int unitIndex = 0; unitIndex < unitCount; unitIndex++)
+        {
+            int cellIndex = CellIndexAt(positionsX[unitIndex], positionsY[unitIndex]);
+            cellIndexOfUnit[unitIndex] = cellIndex;
+            cellStartOffsets[cellIndex + 1]++;
+        }
+
+        // Step 2: add the counts up, so each cell knows where its units start.
+        for (int cellIndex = 0; cellIndex < _nextFreeSlotInCell.Length; cellIndex++)
+            cellStartOffsets[cellIndex + 1] += cellStartOffsets[cellIndex];
+
+        // Step 3: put every unit into the next free slot of its cell.
+        Array.Copy(cellStartOffsets, _nextFreeSlotInCell, _nextFreeSlotInCell.Length);
+        var unitIndicesSortedByCell = UnitIndicesSortedByCell;
+        for (int unitIndex = 0; unitIndex < unitCount; unitIndex++)
+            unitIndicesSortedByCell[_nextFreeSlotInCell[cellIndexOfUnit[unitIndex]]++] = unitIndex;
+    }
+}

@@ -1,0 +1,14 @@
+namespace Beyon2Reason.Models;
+
+/// <summary>Start-up settings of the simulation. The defaults are the benchmark baseline.</summary>
+public record SimulationOptions
+{
+    public int TicksPerSecond { get; init; } = 30;
+    public int InitialUnitCount { get; init; } = 10_000;
+    public int MaximumUnitCount { get; init; } = 1_000_000;
+    public uint Seed { get; init; } = 1;
+    public float WorldSize { get; init; } = 4096f;
+
+    /// <summary>-1 means "use every processor core".</summary>
+    public int MaximumDegreeOfParallelism { get; init; } = -1;
+}

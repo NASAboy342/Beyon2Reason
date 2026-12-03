@@ -1,0 +1,316 @@
+using System.Runtime.InteropServices;
+using Beyon2Reason.Enums;
+using Beyon2Reason.Helper;
+using Beyon2Reason.Models;
+
+namespace Beyon2Reason.Services;
+
+/// <summary>
+/// The simulation itself. It has no threads of its own and uses no ASP.NET types, so it can be tested and benchmarked alone.
+/// Every unit wanders (it picks a new heading every few seconds, spread over the ticks) and is pushed away from
+/// neighbours closer than <see cref="SeparationRadius"/>. The cost is dominated by the neighbour search, which is what we benchmark.
+/// The same seed, unit count and number of ticks always give the same <see cref="ComputeStateHash"/>, whatever the degree of parallelism.
+/// </summary>
+public sealed class SimulationWorld
+{
+    public const float CellSize = 16f;
+    public const float SeparationRadius = 16f;
+
+    const float SeparationSpeedAtZeroDistance = 80f; // world units per second
+    const int TicksBetweenNewHeadings = 90;
+    const int UnitsPerChunk = 1024;
+
+    public float Width { get; }
+    public float Height { get; }
+    public int UnitCount { get; private set; }
+    public long TickNumber { get; private set; }
+    public uint Seed { get; private set; }
+
+    float[] _positionX = Array.Empty<float>();
+    float[] _positionY = Array.Empty<float>();
+    float[] _velocityX = Array.Empty<float>();
+    float[] _velocityY = Array.Empty<float>();
+    float[] _separationVelocityX = Array.Empty<float>();
+    float[] _separationVelocityY = Array.Empty<float>();
+    byte[] _team = Array.Empty<byte>();
+
+    readonly SpatialGrid _spatialGrid;
+    readonly ParallelOptions _parallelOptions;
+    readonly Action<int> _computeSeparationForOneChunk;
+    readonly Action<int> _moveUnitsOfOneChunk;
+    readonly Action<int> _writeUnitsOfOneChunkToSnapshot;
+    float _secondsPerTick;
+    byte[] _snapshotBeingWritten = Array.Empty<byte>();
+
+    public SimulationWorld(uint seed, int unitCount, float width, float height, int maximumDegreeOfParallelism = -1)
+    {
+        Width = width;
+        Height = height;
+        Seed = seed;
+        _spatialGrid = new SpatialGrid(width, height, CellSize);
+        _parallelOptions = new ParallelOptions { MaxDegreeOfParallelism = maximumDegreeOfParallelism };
+
+        // The delegates are created once, so no closure is allocated on every tick.
+        _computeSeparationForOneChunk = ComputeSeparationForChunk;
+        _moveUnitsOfOneChunk = MoveUnitsInChunk;
+        _writeUnitsOfOneChunkToSnapshot = WriteUnitsOfChunkToSnapshot;
+
+        SetUnitCount(unitCount);
+    }
+
+    /// <summary>Adds new units (spawned from the seed) or removes the last ones. The units that stay keep their state.</summary>
+    public void SetUnitCount(int unitCount)
+    {
+        if (unitCount < 0)
+            throw new ArgumentOutOfRangeException(nameof(unitCount));
+
+        if (unitCount > _positionX.Length)
+            GrowArraysToHold(unitCount);
+
+        for (int unitIndex = UnitCount; unitIndex < unitCount; unitIndex++)
+            SpawnUnit(unitIndex);
+
+        UnitCount = unitCount;
+    }
+
+    /// <summary>Starts over with a new seed and the same number of units: every unit is spawned again.</summary>
+    public void Reset(uint seed)
+    {
+        Seed = seed;
+        TickNumber = 0;
+        for (int unitIndex = 0; unitIndex < UnitCount; unitIndex++)
+            SpawnUnit(unitIndex);
+    }
+
+    void GrowArraysToHold(int unitCount)
+    {
+        int newCapacity = Math.Max(unitCount, Math.Min(_positionX.Length * 2, int.MaxValue / 2));
+        Array.Resize(ref _positionX, newCapacity);
+        Array.Resize(ref _positionY, newCapacity);
+        Array.Resize(ref _velocityX, newCapacity);
+        Array.Resize(ref _velocityY, newCapacity);
+        Array.Resize(ref _separationVelocityX, newCapacity);
+        Array.Resize(ref _separationVelocityY, newCapacity);
+        Array.Resize(ref _team, newCapacity);
+    }
+
+    void SpawnUnit(int unitIndex)
+    {
+        uint unitNumber = (uint)unitIndex;
+        _positionX[unitIndex] = SimulationRandom.ToFraction(SimulationRandom.HashValues(Seed, unitNumber, 1)) * (Width - 0.01f);
+        _positionY[unitIndex] = SimulationRandom.ToFraction(SimulationRandom.HashValues(Seed, unitNumber, 2)) * (Height - 0.01f);
+        _team[unitIndex] = (byte)(SimulationRandom.HashValues(Seed, unitNumber, 3) & 3);
+        ChooseNewHeading(unitIndex, SimulationRandom.HashValues(Seed, unitNumber, 4));
+        _separationVelocityX[unitIndex] = 0;
+        _separationVelocityY[unitIndex] = 0;
+    }
+
+    /// <summary>Gives the unit a random direction and a speed between 30 and 60 world units per second.</summary>
+    void ChooseNewHeading(int unitIndex, uint randomValue)
+    {
+        float angle = SimulationRandom.ToFraction(randomValue) * (MathF.PI * 2f);
+        float speed = 30f + ((randomValue & 0xFF) / 255f) * 30f;
+        _velocityX[unitIndex] = MathF.Cos(angle) * speed;
+        _velocityY[unitIndex] = MathF.Sin(angle) * speed;
+    }
+
+    /// <summary>Moves the world forward by one tick.</summary>
+    public void AdvanceOneTick(float secondsPerTick)
+    {
+        _secondsPerTick = secondsPerTick;
+        int chunkCount = (UnitCount + UnitsPerChunk - 1) / UnitsPerChunk;
+
+        _spatialGrid.Build(_positionX, _positionY, UnitCount);                                // one thread: counting sort
+        Parallel.For(0, chunkCount, _parallelOptions, _computeSeparationForOneChunk);       // reads positions, writes separation
+        Parallel.For(0, chunkCount, _parallelOptions, _moveUnitsOfOneChunk);                // writes positions
+        TickNumber++;
+    }
+
+    void ComputeSeparationForChunk(int chunkIndex)
+    {
+        int firstUnitIndex = chunkIndex * UnitsPerChunk;
+        int endUnitIndex = Math.Min(UnitCount, firstUnitIndex + UnitsPerChunk);
+        var positionX = _positionX;
+        var positionY = _positionY;
+        var separationVelocityX = _separationVelocityX;
+        var separationVelocityY = _separationVelocityY;
+        var cellStartOffsets = _spatialGrid.CellStartOffsets;
+        var unitIndicesSortedByCell = _spatialGrid.UnitIndicesSortedByCell;
+        var cellIndexOfUnit = _spatialGrid.CellIndexOfUnit;
+        int columnCount = _spatialGrid.ColumnCount;
+        int rowCount = _spatialGrid.RowCount;
+        const float squaredRadius = SeparationRadius * SeparationRadius;
+
+        for (int unitIndex = firstUnitIndex; unitIndex < endUnitIndex; unitIndex++)
+        {
+            float ownPositionX = positionX[unitIndex];
+            float ownPositionY = positionY[unitIndex];
+            int ownCellIndex = cellIndexOfUnit[unitIndex];
+            int ownColumn = ownCellIndex % columnCount;
+            int ownRow = ownCellIndex / columnCount;
+
+            // The neighbours are in the unit's own cell and the 8 cells around it.
+            int firstColumn = Math.Max(ownColumn - 1, 0);
+            int lastColumn = Math.Min(ownColumn + 1, columnCount - 1);
+            int firstRow = Math.Max(ownRow - 1, 0);
+            int lastRow = Math.Min(ownRow + 1, rowCount - 1);
+
+            float pushX = 0;
+            float pushY = 0;
+
+            for (int neighbourRow = firstRow; neighbourRow <= lastRow; neighbourRow++)
+            {
+                for (int neighbourColumn = firstColumn; neighbourColumn <= lastColumn; neighbourColumn++)
+                {
+                    int neighbourCellIndex = neighbourRow * columnCount + neighbourColumn;
+                    int firstSortedIndex = cellStartOffsets[neighbourCellIndex];
+                    int endSortedIndex = cellStartOffsets[neighbourCellIndex + 1];
+
+                    for (int sortedIndex = firstSortedIndex; sortedIndex < endSortedIndex; sortedIndex++)
+                    {
+                        int otherUnitIndex = unitIndicesSortedByCell[sortedIndex];
+                        if (otherUnitIndex == unitIndex)
+                            continue;
+
+                        float offsetFromOtherX = ownPositionX - positionX[otherUnitIndex];
+                        float offsetFromOtherY = ownPositionY - positionY[otherUnitIndex];
+                        float squaredDistance = offsetFromOtherX * offsetFromOtherX + offsetFromOtherY * offsetFromOtherY;
+                        if (squaredDistance >= squaredRadius)
+                            continue;
+
+                        // Exactly on top of each other: there is no direction to push, so the lower index goes one way and the other goes the opposite way.
+                        if (squaredDistance < 1e-8f)
+                        {
+                            pushX += unitIndex < otherUnitIndex ? 0.5f : -0.5f;
+                            continue;
+                        }
+
+                        float distance = MathF.Sqrt(squaredDistance);
+                        float pushForEachUnitOfOffset = (SeparationRadius - distance) / SeparationRadius / distance;
+                        pushX += offsetFromOtherX * pushForEachUnitOfOffset;
+                        pushY += offsetFromOtherY * pushForEachUnitOfOffset;
+                    }
+                }
+            }
+
+            separationVelocityX[unitIndex] = pushX * SeparationSpeedAtZeroDistance;
+            separationVelocityY[unitIndex] = pushY * SeparationSpeedAtZeroDistance;
+        }
+    }
+
+    void MoveUnitsInChunk(int chunkIndex)
+    {
+        int firstUnitIndex = chunkIndex * UnitsPerChunk;
+        int endUnitIndex = Math.Min(UnitCount, firstUnitIndex + UnitsPerChunk);
+        var positionX = _positionX;
+        var positionY = _positionY;
+        var velocityX = _velocityX;
+        var velocityY = _velocityY;
+        var separationVelocityX = _separationVelocityX;
+        var separationVelocityY = _separationVelocityY;
+        float secondsPerTick = _secondsPerTick;
+        float maximumPositionX = Width - 0.01f;
+        float maximumPositionY = Height - 0.01f;
+        uint tickNumber = (uint)TickNumber;
+
+        for (int unitIndex = firstUnitIndex; unitIndex < endUnitIndex; unitIndex++)
+        {
+            // Each unit picks a new heading once every TicksBetweenNewHeadings ticks, and the units are spread over the ticks.
+            if ((tickNumber + (uint)unitIndex) % TicksBetweenNewHeadings == 0)
+                ChooseNewHeading(unitIndex, SimulationRandom.HashValues(Seed, (uint)unitIndex, tickNumber));
+
+            float newPositionX = positionX[unitIndex] + (velocityX[unitIndex] + separationVelocityX[unitIndex]) * secondsPerTick;
+            float newPositionY = positionY[unitIndex] + (velocityY[unitIndex] + separationVelocityY[unitIndex]) * secondsPerTick;
+
+            // At the edge of the world the unit stays inside and turns around.
+            if (newPositionX < 0f)
+            {
+                newPositionX = 0f;
+                velocityX[unitIndex] = MathF.Abs(velocityX[unitIndex]);
+            }
+            else if (newPositionX > maximumPositionX)
+            {
+                newPositionX = maximumPositionX;
+                velocityX[unitIndex] = -MathF.Abs(velocityX[unitIndex]);
+            }
+
+            if (newPositionY < 0f)
+            {
+                newPositionY = 0f;
+                velocityY[unitIndex] = MathF.Abs(velocityY[unitIndex]);
+            }
+            else if (newPositionY > maximumPositionY)
+            {
+                newPositionY = maximumPositionY;
+                velocityY[unitIndex] = -MathF.Abs(velocityY[unitIndex]);
+            }
+
+            positionX[unitIndex] = newPositionX;
+            positionY[unitIndex] = newPositionY;
+        }
+    }
+
+    /// <summary>
+    /// Writes the header and all units into <paramref name="destination"/>, which must hold at least SnapshotLayout.TotalSizeInBytes(UnitCount) bytes.
+    /// Returns the number of bytes written.
+    /// </summary>
+    public int WriteSnapshot(byte[] destination, uint lastTickDurationMicroseconds, SimulationFlags flags, int ticksPerSecond)
+    {
+        int sizeInBytes = SnapshotLayout.TotalSizeInBytes(UnitCount);
+        if (destination.Length < sizeInBytes)
+            throw new ArgumentException("The destination is too small for the snapshot.", nameof(destination));
+
+        var header = new SnapshotHeader
+        {
+            Magic = SnapshotLayout.Magic,
+            TickNumber = (uint)TickNumber,
+            UnitCount = (uint)UnitCount,
+            LastTickDurationMicroseconds = lastTickDurationMicroseconds,
+            WorldWidth = Width,
+            WorldHeight = Height,
+            TicksPerSecond = (uint)ticksPerSecond,
+            Flags = (uint)flags,
+        };
+        MemoryMarshal.Write(destination.AsSpan(0, SnapshotLayout.HeaderBytes), in header);
+
+        _snapshotBeingWritten = destination;
+        int chunkCount = (UnitCount + UnitsPerChunk - 1) / UnitsPerChunk;
+        Parallel.For(0, chunkCount, _parallelOptions, _writeUnitsOfOneChunkToSnapshot);
+        _snapshotBeingWritten = Array.Empty<byte>();
+        return sizeInBytes;
+    }
+
+    void WriteUnitsOfChunkToSnapshot(int chunkIndex)
+    {
+        var unitRecords = MemoryMarshal.Cast<byte, UnitRecord>(
+            _snapshotBeingWritten.AsSpan(SnapshotLayout.HeaderBytes, UnitCount * SnapshotLayout.UnitBytes));
+        int firstUnitIndex = chunkIndex * UnitsPerChunk;
+        int endUnitIndex = Math.Min(UnitCount, firstUnitIndex + UnitsPerChunk);
+
+        for (int unitIndex = firstUnitIndex; unitIndex < endUnitIndex; unitIndex++)
+        {
+            unitRecords[unitIndex].PositionX = _positionX[unitIndex];
+            unitRecords[unitIndex].PositionY = _positionY[unitIndex];
+            unitRecords[unitIndex].TeamAndSpareBits = _team[unitIndex];
+        }
+    }
+
+    /// <summary>A fingerprint of all positions (FNV-1a over their bits). Equal fingerprints mean equal worlds; used to check determinism.</summary>
+    public ulong ComputeStateHash()
+    {
+        ulong hash = 14695981039346656037UL;
+        for (int unitIndex = 0; unitIndex < UnitCount; unitIndex++)
+        {
+            hash = (hash ^ BitConverter.SingleToUInt32Bits(_positionX[unitIndex])) * 1099511628211UL;
+            hash = (hash ^ BitConverter.SingleToUInt32Bits(_positionY[unitIndex])) * 1099511628211UL;
+        }
+        return hash;
+    }
+
+    // Read access, used by the tests.
+    public float GetPositionX(int unitIndex) => _positionX[unitIndex];
+    public float GetPositionY(int unitIndex) => _positionY[unitIndex];
+    public byte GetTeam(int unitIndex) => _team[unitIndex];
+    public float GetSeparationVelocityX(int unitIndex) => _separationVelocityX[unitIndex];
+    public float GetSeparationVelocityY(int unitIndex) => _separationVelocityY[unitIndex];
+}
