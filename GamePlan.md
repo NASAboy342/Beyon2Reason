@@ -1,0 +1,100 @@
+# Beyon2Reason — game plan (2D, inspired by Beyond All Reason)
+
+Status: plan only, nothing built yet. Written 2026-12-03.
+
+## 1. What Beyond All Reason is (what we copy, what we drop)
+
+Sources: beyondallreason.info (economy guides, unit pages, gameplay page), the Recoil engine docs and wiki mirror. The engine docs site was unreachable (404) during research, so engine facts marked *(known, unverified here)* come from general knowledge of the Spring/Recoil engine.
+
+| Pillar | How BAR does it | Our 2D version |
+|---|---|---|
+| Economy | 3 resources: **Metal**, **Energy**, **Build power**. Income is continuous (per second), not harvested by workers. Metal extractors sit on fixed metal spots; energy from solar/wind/geothermal/fusion; energy converters make metal. Storage caps; overflow is lost or shared. | Same. Spending is continuous while building (rate = build power / build time). |
+| Construction | Every builder/factory has *build power*. Items have metal cost, energy cost, build time. Many builders can **assist** one build. Nano turrets are static builders. | Same formula: progress per second = build power / build time; resources drain proportionally; stalls when income is short. |
+| Commander | One per player, builds, fights, has a D-Gun, dies → game ends (or continues, rule is a setting). | Commander unit, builds basics, one weapon. Death rule is a game setting. |
+| Tech tiers | T1 factories → T1 units; T1 constructors → T2 factories; T2 → T3 (gantry). | T1 and T2 first, T3 later. |
+| Reclaim | Wrecks give 1/3–2/3 of metal cost; living units/buildings can be reclaimed slowly. | Wrecks as map objects, reclaimable with build power. |
+| Combat | Projectiles with real travel, ballistic arcs, area damage, range, reload, terrain/line of sight, radar vs vision, jammers. | Projectiles with travel time and splash. Radar/fog of war in a later phase. |
+| Scale | Thousands of units, lockstep deterministic simulation at 30 sim frames/s, only orders cross the network *(known, unverified here)*. | Same tick (30 Hz) and determinism we already have. Our twist: server-authoritative C# sim streaming snapshots to the browser. |
+
+Real numbers collected from the BAR site (use as balance reference, scaled as needed):
+
+| Item | Metal | Energy | Build time | Notes |
+|---|---|---|---|---|
+| Metal extractor T1 | 50 | 500 | 1800 | 1–3 metal/s depending on spot, upkeep 3 energy/s |
+| Metal extractor T2 | 620 | 7700 | 14900 | 4× the T1 metal, upkeep 20 energy/s |
+| Solar T1 | 155 | 0 | 2600 | +20 energy/s |
+| Wind T1 | 40 | 175 | 1600 | depends on map wind |
+| Geothermal | 560 | 13000 | 13100 | +300 energy/s, only on vents |
+| Energy converter T1 | | | | 70 energy → 1 metal/s |
+| Construction vehicle T1 | 135 | 1950 | 4050 | 1380 HP, speed 54, sight 330, build power 90 |
+| Nano turret | | | | ~200 build power, large assist radius |
+| Storage | | | | commander and constructors add storage; storage buildings +3000 metal / +6000 energy |
+
+Rules of thumb from the guides: start with 2 extractors; about 2 constructors or 1 nano turret per 100 energy/s and 5 metal/s; save 1000–2000 metal before going T2.
+
+Dropped for now: water/air/hover layers, terrain deformation, ballistic arcs (start with straight and simple arcs later), multiplayer, factions beyond one.
+
+## 2. The central design decision: who owns the truth
+
+We already have: C# deterministic sim → binary snapshots → WebGL view. For a game this stays true, with two additions:
+
+1. **Orders go up** (client → server, JSON or small binary): select is client-only; the server only receives commands (`move`, `attack`, `build`, `assist`, `reclaim`, `patrol`, `setRallyPoint`, `queueUnit`).
+2. **Snapshots get richer**: units (position, heading, team, type, health bucket, build progress), buildings, projectiles, wrecks, per-player resources. Delta/visible-only snapshots become necessary (already on the list of experiments).
+
+Single player vs AI first, so the server being authoritative costs nothing and keeps the C# performance experiment as the point of the project. Lockstep multiplayer stays possible later because the sim is deterministic and driven only by an order queue.
+
+## 3. Game machine architecture (backend, `Services/Game/`)
+
+All in `SimulationWorld`'s style: struct-of-arrays, no allocation per tick, `Parallel.For` over chunks, deterministic. Full-word names throughout.
+
+| Module | Responsibility |
+|---|---|
+| `UnitDefinition` (data table) | Per unit type: health, speed, turn rate, radius, costs, build time, build power, weapons, sight, tech level, build list. Loaded from a JSON file so balance changes need no code. |
+| `UnitStore` | The existing store, extended: type id, owner, health, heading, order queue head, build progress, state flags. Dead slots are recycled (free list) with a generation counter so stale references are detected. |
+| `OrderSystem` | Per-unit queue of orders (move, attack, build, assist, reclaim, patrol, guard). Commands from players are validated and turned into orders at the tick start. |
+| `Pathfinding` | **Flow fields per destination** shared by a whole group (cheap for thousands), on a coarse grid (e.g. 32 units/cell) with a cost layer for buildings and terrain. Local steering + the spatial grid we already have for separation. Fields cached and reused while the destination is the same. |
+| `EconomySystem` | Per player: metal/energy stock, income, storage, usage. One pass per tick: sum income, then distribute spending to active builders proportionally (stall factor when short). |
+| `ConstructionSystem` | Builders and factories advance build progress, assist, reclaim, repair. Factories spawn finished units at the exit and send them to the rally point. |
+| `CombatSystem` | Target acquisition using the spatial grid (nearest enemy in range, throttled: each unit scans every N ticks, staggered by unit index); weapon reload, projectiles with travel time, splash damage, death → wreck. |
+| `ProjectileStore` | Struct-of-arrays, separate from units; collision against the grid. |
+| `VisibilitySystem` (later) | Fog of war and radar as a coarse grid per team. |
+| `GameRules` | Win/lose (commander death rule), start positions, starting resources, metal spot list, map definition. |
+| `AiPlayer` (later) | Simple scripted opponent that emits the same commands a human would. |
+
+Tick order (all deterministic): apply commands → orders → economy → construction → pathing/steering → movement → combat/projectiles → deaths/spawns → snapshot.
+
+Determinism: keep float math but fixed tick and fixed iteration order; add the "same state hash at 1 and 8 threads" test per system. Revisit fixed-point only if cross-machine lockstep becomes a goal.
+
+## 4. Frontend (`UserInterface/`), after the backend milestones
+
+- Real RTS view: selection box, control groups, right-click orders, build menu (icons per rule 7), minimap, resource bar (metal/energy with income and stall), unit info panel, order queue shortcuts, context menu (rule 8), Enter activation (rule 9).
+- Rendering: instanced sprites per unit type (texture atlas), team colour tint, health bars for selected/damaged only, projectile and building layers, still one draw call per layer.
+- Keep zero per-frame allocation and the client interpolation we have.
+
+## 5. Milestones (each ends with passing tests, a commit, and a playable check)
+
+| # | Milestone | Done when |
+|---|---|---|
+| M0 | **Data and rules**: `UnitDefinition` JSON, unit types for ~8 starter units (commander, T1 constructor, extractor, solar, wind, converter, bot lab, 3 combat units), map definition with metal spots. | Loads, validated by tests. |
+| M1 | **Orders + movement**: unit types, order queue, flow-field pathing, group move, obstacles. | 10k units move to one point without piling up; 1 vs 8 thread hash equal; benchmark recorded. |
+| M2 | **Economy + construction**: resources, extractors, solar/wind, converter, commander builds, assist, factory produces units. | Scripted test: known income gives the known stock after N ticks; stall behaviour correct. |
+| M3 | **Combat**: target acquisition, weapons, projectiles, splash, death, wrecks, reclaim. | Two 5k armies fight; kill counts reproducible from the seed. |
+| M4 | **Playable UI**: selection, orders, build menu, resource bar, minimap, fog-free. | You can start, build an economy, make an army, win/lose by commander death. |
+| M5 | **Opponent AI** and match flow (start, win screen, restart). | One full game against the AI. |
+| M6 | **Scale pass**: delta/visible snapshots, parallel grid build, cache-friendly unit ordering, projectile budget. | 20k+ units in a fight at 30 Hz on your machine; numbers in the readme. |
+| M7 | Fog of war, radar, T2 tier, nano turrets, more units. | |
+
+## 6. Decisions that are yours (my recommendation first)
+
+1. **Commander death rule**: game ends when it dies (BAR default for most matches). Make it a setting.
+2. **Opponent**: AI first, multiplayer later.
+3. **Faction**: one faction for now with T1 + T2; BAR's two (Armada/Cortex) are mostly mirrored.
+4. **Map**: one hand-made symmetric map (4096×4096, 8–12 metal spots per side), generated from a seed later.
+5. **Art**: simple team-coloured shapes first, sprites later.
+
+## 7. Risks
+
+- Flow-field pathing with thousands of units is the biggest unknown; mitigated by benchmarking in M1 before anything depends on it.
+- Combat target scanning is the next cost after separation; mitigated by staggered scans and the spatial grid.
+- Snapshot size grows with unit data; mitigated in M6 (delta + visible-only).
+- Engine facts about Recoil could not be verified from its docs site this session; they only guide design, nothing depends on them.
