@@ -2,6 +2,17 @@
 
 Status: plan only, nothing built yet. Written 2026-12-03.
 
+## 0. Design pillar: war without reason
+
+The name is the rule: **Beyon2Reason**. Nobody fights to win. Armies fight because fighting is the point, and each side wants to *feel* dominant, not to erase the other. Consequences for the design:
+
+- **No game over, no win screen, no elimination.** A faction cannot be wiped out: if everything is lost, a Commander drops in again at a fallback start with a small kit.
+- **Commander death is a humiliation, not an ending.** The Commander respawns after a delay. The killer gets a bounty (the Commander wreck's metal, about 1250 in BAR, plus Dominance score). The victim loses part of their stock and some of their standing.
+- **Dominance is the only score.** It rises with territory held (metal spots), Commanders killed and enemy structures destroyed, and decays slowly so nobody can rest. It is a feeling on screen (a bar, a rank, a name for the current top dog), never a finish line.
+- **The world keeps war alive.** The leader draws attention (more enemy aggression toward whoever dominates), and weak sides get small catch-up help, so the fight never settles into peace.
+- **Short loops inside an endless game**: a base taken, a Commander killed, a tier reached, every few minutes.
+- **Hard unit cap per player** (or old units fading) so an endless game never outgrows the machine. Raising that cap is the performance experiment.
+
 ## 1. What Beyond All Reason is (what we copy, what we drop)
 
 Sources: beyondallreason.info (economy guides, unit pages, gameplay page), the Recoil engine docs and wiki mirror. The engine docs site was unreachable (404) during research, so engine facts marked *(known, unverified here)* come from general knowledge of the Spring/Recoil engine.
@@ -10,7 +21,7 @@ Sources: beyondallreason.info (economy guides, unit pages, gameplay page), the R
 |---|---|---|
 | Economy | 3 resources: **Metal**, **Energy**, **Build power**. Income is continuous (per second), not harvested by workers. Metal extractors sit on fixed metal spots; energy from solar/wind/geothermal/fusion; energy converters make metal. Storage caps; overflow is lost or shared. | Same. Spending is continuous while building (rate = build power / build time). |
 | Construction | Every builder/factory has *build power*. Items have metal cost, energy cost, build time. Many builders can **assist** one build. Nano turrets are static builders. | Same formula: progress per second = build power / build time; resources drain proportionally; stalls when income is short. |
-| Commander | One per player, builds, fights, has a D-Gun, dies → game ends (or continues, rule is a setting). | Commander unit, builds basics, one weapon. Death rule is a game setting. |
+| Commander | One per player, builds, fights, has a D-Gun, dies → game ends (or continues, rule is a setting). | Commander unit, builds basics, one weapon. Death means respawn + bounty, never game over (see section 0). |
 | Tech tiers | T1 factories → T1 units; T1 constructors → T2 factories; T2 → T3 (gantry). | T1 and T2 first, T3 later. |
 | Reclaim | Wrecks give 1/3–2/3 of metal cost; living units/buildings can be reclaimed slowly. | Wrecks as map objects, reclaimable with build power. |
 | Combat | Projectiles with real travel, ballistic arcs, area damage, range, reload, terrain/line of sight, radar vs vision, jammers. | Projectiles with travel time and splash. Radar/fog of war in a later phase. |
@@ -58,7 +69,7 @@ All in `SimulationWorld`'s style: struct-of-arrays, no allocation per tick, `Par
 | `CombatSystem` | Target acquisition using the spatial grid (nearest enemy in range, throttled: each unit scans every N ticks, staggered by unit index); weapon reload, projectiles with travel time, splash damage, death → wreck. |
 | `ProjectileStore` | Struct-of-arrays, separate from units; collision against the grid. |
 | `VisibilitySystem` (later) | Fog of war and radar as a coarse grid per team. |
-| `GameRules` | Win/lose (commander death rule), start positions, starting resources, metal spot list, map definition. |
+| `GameRules` | Commander respawn (delay, penalty, bounty), Dominance score and decay, fallback start so nobody is eliminated, start positions, starting resources, metal spot list, map definition. No win/lose. |
 | `AiPlayer` (later) | Simple scripted opponent that emits the same commands a human would. |
 
 Tick order (all deterministic): apply commands → orders → economy → construction → pathing/steering → movement → combat/projectiles → deaths/spawns → snapshot.
@@ -79,14 +90,14 @@ Determinism: keep float math but fixed tick and fixed iteration order; add the "
 | M1 | **Orders + movement**: unit types, order queue, flow-field pathing, group move, obstacles. | 10k units move to one point without piling up; 1 vs 8 thread hash equal; benchmark recorded. |
 | M2 | **Economy + construction**: resources, extractors, solar/wind, converter, commander builds, assist, factory produces units. | Scripted test: known income gives the known stock after N ticks; stall behaviour correct. |
 | M3 | **Combat**: target acquisition, weapons, projectiles, splash, death, wrecks, reclaim. | Two 5k armies fight; kill counts reproducible from the seed. |
-| M4 | **Playable UI**: selection, orders, build menu, resource bar, minimap, fog-free. | You can start, build an economy, make an army, win/lose by commander death. |
-| M5 | **Opponent AI** and match flow (start, win screen, restart). | One full game against the AI. |
+| M4 | **Playable UI**: selection, orders, build menu, resource bar, minimap, fog-free. | You can start, build an economy, make an army and fight, with the Dominance bar visible. |
+| M5 | **Opponent AI** and the endless loop (Commander respawn, bounty, Dominance score, fallback start). | You can play for an hour against the AI with no end state; Dominance swings back and forth. |
 | M6 | **Scale pass**: delta/visible snapshots, parallel grid build, cache-friendly unit ordering, projectile budget. | 20k+ units in a fight at 30 Hz on your machine; numbers in the readme. |
 | M7 | Fog of war, radar, T2 tier, nano turrets, more units. | |
 
 ## 6. Decisions that are yours (my recommendation first)
 
-1. **Commander death rule**: game ends when it dies (BAR default for most matches). Make it a setting.
+1. **Commander death rule**: DECIDED, there is no ending. Death = respawn, bounty and a Dominance swing (section 0).
 2. **Opponent**: AI first, multiplayer later.
 3. **Faction**: one faction for now with T1 + T2; BAR's two (Armada/Cortex) are mostly mirrored.
 4. **Map**: one hand-made symmetric map (4096×4096, 8–12 metal spots per side), generated from a seed later.
