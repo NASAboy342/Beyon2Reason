@@ -85,12 +85,15 @@ public class GameModeEndpointTests
         throw new TimeoutException($"no '{type}' text frame arrived");
     }
 
+    /// <summary>In a game an effects frame comes before each snapshot; both are binary.</summary>
+    static bool IsSnapshot(byte[] data) => data.Length >= 32 && BitConverter.ToUInt32(data, 0) == Beyon2Reason.Helper.SnapshotLayout.Magic;
+
     static async Task WaitForUnitCountAsync(ClientWebSocket webSocket, uint unitCount)
     {
         for (int attempt = 0; attempt < 400; attempt++)
         {
             var (messageType, data) = await ReceiveMessageAsync(webSocket);
-            if (messageType == WebSocketMessageType.Binary && MemoryMarshal.Read<SnapshotHeader>(data).UnitCount == unitCount)
+            if (messageType == WebSocketMessageType.Binary && IsSnapshot(data) && MemoryMarshal.Read<SnapshotHeader>(data).UnitCount == unitCount)
                 return;
         }
         Assert.Fail($"the unit count never became {unitCount}");
@@ -164,7 +167,7 @@ public class GameModeEndpointTests
         for (int attempt = 0; attempt < 600; attempt++)
         {
             var (messageType, data) = await ReceiveMessageAsync(webSocket);
-            if (messageType == WebSocketMessageType.Binary && MemoryMarshal.Read<SnapshotHeader>(data).UnitCount >= 3u)
+            if (messageType == WebSocketMessageType.Binary && IsSnapshot(data) && MemoryMarshal.Read<SnapshotHeader>(data).UnitCount >= 3u)
                 return;
         }
         Assert.Fail("the AI never placed a site");
@@ -237,5 +240,72 @@ public class GameModeEndpointTests
         }
         catch (OperationCanceledException) { }
         Assert.That(fogFramesAfterwards, Is.LessThanOrEqualTo(1), "at most one frame that was already on its way when the game restarted");
+    }
+
+    [Test]
+    public async Task InAGame_AnEffectsFrameArrivesRightBeforeTheSnapshotOfTheSameTick()
+    {
+        using var webSocket = await ConnectAsync();
+        await SendTextAsync(webSocket, "{\"type\":\"startGame\",\"opponentAi\":false,\"fogOfWar\":false}");
+        await WaitForUnitCountAsync(webSocket, 2u);
+
+        uint? effectsTick = null;
+        bool matched = false;
+        for (int attempt = 0; attempt < 300 && !matched; attempt++)
+        {
+            var (messageType, data) = await ReceiveMessageAsync(webSocket);
+            if (messageType != WebSocketMessageType.Binary)
+                continue;
+            if (IsEffectsFrame(data))
+                effectsTick = BitConverter.ToUInt32(data, 4);
+            else if (IsSnapshot(data) && effectsTick is not null)
+                matched = BitConverter.ToUInt32(data, 4) == effectsTick;
+        }
+
+        Assert.That(matched, Is.True, "the effects frame carries the tick of the snapshot that follows it");
+    }
+
+    static bool IsEffectsFrame(byte[] data) => data.Length >= 20 && BitConverter.ToUInt32(data, 0) == Beyon2Reason.Helper.EffectsLayout.Magic;
+
+    [Test]
+    public async Task MoveFormation_SendsTheUnitsToTheirPlaces_AndABadFormationGetsAnErrorFrame()
+    {
+        using var webSocket = await ConnectAsync();
+        await SendTextAsync(webSocket, "{\"type\":\"startGame\",\"opponentAi\":false,\"fogOfWar\":false}");
+        await WaitForUnitCountAsync(webSocket, 2u);
+
+        await SendTextAsync(webSocket, "{\"type\":\"moveFormation\",\"unitIndices\":[0],\"formationPoints\":[300]}");
+        var odd = await ReceiveTextFrameOfTypeAsync(webSocket, "error");
+        Assert.That((string?)odd["message"], Does.Contain("x, y pairs"));
+
+        await SendTextAsync(webSocket, "{\"type\":\"moveFormation\",\"unitIndices\":[0]}");
+        var missing = await ReceiveTextFrameOfTypeAsync(webSocket, "error");
+        Assert.That((string?)missing["message"], Does.Contain("formationPoints"));
+
+        float startX = 0;
+        float startY = 0;
+        while (true)
+        {
+            var (messageType, data) = await ReceiveMessageAsync(webSocket);
+            if (messageType == WebSocketMessageType.Binary && IsSnapshot(data) && BitConverter.ToUInt32(data, 8) == 2u)
+            {
+                startX = BitConverter.ToSingle(data, 32);
+                startY = BitConverter.ToSingle(data, 36);
+                break;
+            }
+        }
+        float placeX = startX - 60f;
+        await SendTextAsync(webSocket, $"{{\"type\":\"moveFormation\",\"unitIndices\":[0],\"formationPoints\":[{placeX},{startY}]}}");
+        float lastX = 0;
+        for (int attempt = 0; attempt < 600; attempt++)
+        {
+            var (messageType, data) = await ReceiveMessageAsync(webSocket);
+            if (messageType != WebSocketMessageType.Binary || !IsSnapshot(data))
+                continue;
+            lastX = BitConverter.ToSingle(data, 32);
+            if (Math.Abs(lastX - placeX) < 12f)
+                break;
+        }
+        Assert.That(lastX, Is.EqualTo(placeX).Within(12f), "the Commander of team 0 walked to the one place");
     }
 }

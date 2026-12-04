@@ -30,6 +30,12 @@ public interface ISimulationSubscription : IDisposable
     /// than the one already handed out. Returns false when there is nothing to send.
     /// </summary>
     bool TryDequeueNotification(out string notificationJson);
+
+    /// <summary>
+    /// The newest effects frame (see EffectsLayout) if there is one that was not handed out yet. Only the newest is kept: a slow client
+    /// misses some, which only costs a few sparks.
+    /// </summary>
+    bool TryDequeueEffectsFrame(out byte[] effectsFrame);
 }
 
 public interface ISimulationService
@@ -90,6 +96,13 @@ public interface ISimulationService
     /// </summary>
     /// <exception cref="ArgumentException">The identifier is unknown, the position is outside the world or an index is negative.</exception>
     /// <exception cref="InvalidOperationException">The unit definitions are not available.</exception>
+    /// <summary>
+    /// Orders units to walk into a drawn formation (queued). <paramref name="slotPositions"/> is a flat list x0, y0, x1, y1, ...: the places of
+    /// the formation; the world pairs units and places so that they do not cross, and each unit stops at its own place.
+    /// </summary>
+    /// <exception cref="ArgumentException">No places, an odd number of values, a place outside the world, or a negative index.</exception>
+    void MoveUnitsInFormation(IReadOnlyList<int> unitIndices, IReadOnlyList<float> slotPositions);
+
     void BuildStructure(IReadOnlyList<int>? builderIndices, string unitTypeIdentifier, float positionX, float positionY);
 
     /// <summary>Sends builders to help with a structure under construction.</summary>

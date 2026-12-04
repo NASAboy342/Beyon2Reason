@@ -17,6 +17,7 @@ public sealed class SimulationService : ISimulationService, IDisposable
     const int SnapshotRingSize = 4;
     const int TicksBetweenEconomyReports = 8;
     const int TicksBetweenFogFrames = 30;
+    const int TicksBetweenProductionReports = 8;
     const int MaximumQueuedRejectionsPerSubscription = 50;
 
     readonly SimulationOptions _options;
@@ -82,6 +83,7 @@ public sealed class SimulationService : ISimulationService, IDisposable
     {
         _world = CreateGameWorld();
         _worldIsAGame = true;
+        _world.RecordEffects = true; // a game shows its shots, impacts and build beams
         if (_fogOfWar)
             _world.EnableFogOfWar(0); // the person at the keyboard is team 0
         _fogFrameIsDue = true; // with fog the map, without fog a "fog is off" frame, so a client clears the old fog
@@ -169,6 +171,30 @@ public sealed class SimulationService : ISimulationService, IDisposable
         {
             int unitsOrdered = _world.IssueMoveOrder(copiedUnitIndices, destinationX, destinationY);
             if (unitsOrdered == 0)
+                PublishRejection("move", OrderRejection.NoUnitCanMove);
+        });
+    }
+
+    public void MoveUnitsInFormation(IReadOnlyList<int> unitIndices, IReadOnlyList<float> slotPositions)
+    {
+        if (slotPositions.Count == 0 || slotPositions.Count % 2 != 0)
+            throw new ArgumentException("The formation needs its places as x, y pairs (at least one).");
+        if (unitIndices.Count == 0)
+            throw new ArgumentException("The formation needs at least one unit.");
+        if (unitIndices.Any(unitIndex => unitIndex < 0))
+            throw new ArgumentException("A unit index cannot be negative.");
+        for (int position = 0; position < slotPositions.Count; position++)
+        {
+            if (!(slotPositions[position] >= 0 && slotPositions[position] < _options.WorldSize))
+                throw new ArgumentException($"Every place of the formation must be inside the world (0 to {_options.WorldSize}).");
+        }
+
+        int[] copiedUnitIndices = unitIndices.ToArray();
+        float[] slotPositionsX = Enumerable.Range(0, slotPositions.Count / 2).Select(slotIndex => slotPositions[slotIndex * 2]).ToArray();
+        float[] slotPositionsY = Enumerable.Range(0, slotPositions.Count / 2).Select(slotIndex => slotPositions[slotIndex * 2 + 1]).ToArray();
+        _pendingCommands.Enqueue(() =>
+        {
+            if (_world.IssueFormationOrder(copiedUnitIndices, slotPositionsX, slotPositionsY) == 0)
                 PublishRejection("move", OrderRejection.NoUnitCanMove);
         });
     }
@@ -345,6 +371,10 @@ public sealed class SimulationService : ISimulationService, IDisposable
             bool fogFrameIsDue = _fogFrameIsDue || (_world.FogViewerTeam is not null && worldAdvanced && _world.TickNumber % TicksBetweenFogFrames == 0);
             if (_worldIsAGame && fogFrameIsDue)
                 PublishFogFrame();
+            if (_worldIsAGame && worldAdvanced)
+                PublishEffectsFrame();
+            if (_worldIsAGame && (_hasUnpublishedChange || (worldAdvanced && _world.TickNumber % TicksBetweenProductionReports == 0)))
+                PublishProductionReport();
             if (_worldIsAGame && (_hasUnpublishedChange || (worldAdvanced && _world.TickNumber % TicksBetweenEconomyReports == 0)))
                 PublishEconomyReport();
             _hasUnpublishedChange = false;
@@ -423,6 +453,23 @@ public sealed class SimulationService : ISimulationService, IDisposable
             subscription.SetLatestEconomyReport(reportJson);
     }
 
+    /// <summary>Tick thread: what the factories of the viewer's team are making, as the latest production report of every subscription.</summary>
+    void PublishProductionReport()
+    {
+        int viewerTeam = _world.FogViewerTeam ?? 0;
+        string reportJson = JsonHelper.Serialize(new { type = "production", tick = _world.TickNumber, factories = _world.GetFactoryProductionReports(viewerTeam) });
+        foreach (var subscription in CopyOfSubscriptions())
+            subscription.SetLatestProductionReport(reportJson);
+    }
+
+    /// <summary>Tick thread: the projectiles, events and build beams of this tick, as the newest effects frame of every subscription.</summary>
+    void PublishEffectsFrame()
+    {
+        byte[] effectsFrame = _world.WriteEffectsFrame();
+        foreach (var subscription in CopyOfSubscriptions())
+            subscription.SetLatestEffectsFrame(effectsFrame);
+    }
+
     /// <summary>Tick thread: what the viewer's team knows of the map, as the latest fog frame of every subscription.</summary>
     void PublishFogFrame()
     {
@@ -482,6 +529,12 @@ public sealed class SimulationService : ISimulationService, IDisposable
         string? _latestFogFrameJson;
         long _latestFogFrameNumber;
         long _handedOutFogFrameNumber;
+        string? _latestProductionReportJson;
+        long _latestProductionReportNumber;
+        long _handedOutProductionReportNumber;
+        byte[]? _latestEffectsFrame;
+        long _latestEffectsFrameNumber;
+        long _handedOutEffectsFrameNumber;
 
         public Subscription(SimulationService owner) => _owner = owner;
 
@@ -502,6 +555,32 @@ public sealed class SimulationService : ISimulationService, IDisposable
         {
             Volatile.Write(ref _latestFogFrameJson, frameJson);
             Interlocked.Increment(ref _latestFogFrameNumber);
+        }
+
+        public void SetLatestProductionReport(string reportJson)
+        {
+            Volatile.Write(ref _latestProductionReportJson, reportJson);
+            Interlocked.Increment(ref _latestProductionReportNumber);
+        }
+
+        public void SetLatestEffectsFrame(byte[] effectsFrame)
+        {
+            Volatile.Write(ref _latestEffectsFrame, effectsFrame);
+            Interlocked.Increment(ref _latestEffectsFrameNumber);
+        }
+
+        public bool TryDequeueEffectsFrame(out byte[] effectsFrame)
+        {
+            long frameNumber = Volatile.Read(ref _latestEffectsFrameNumber);
+            if (frameNumber == _handedOutEffectsFrameNumber)
+            {
+                effectsFrame = Array.Empty<byte>();
+                return false;
+            }
+
+            _handedOutEffectsFrameNumber = frameNumber;
+            effectsFrame = Volatile.Read(ref _latestEffectsFrame) ?? Array.Empty<byte>();
+            return effectsFrame.Length > 0;
         }
 
         public bool TryDequeueNotification(out string notificationJson)
@@ -525,6 +604,14 @@ public sealed class SimulationService : ISimulationService, IDisposable
             {
                 _handedOutFogFrameNumber = fogFrameNumber;
                 notificationJson = Volatile.Read(ref _latestFogFrameJson) ?? "";
+                return true;
+            }
+
+            long productionReportNumber = Volatile.Read(ref _latestProductionReportNumber);
+            if (productionReportNumber != _handedOutProductionReportNumber)
+            {
+                _handedOutProductionReportNumber = productionReportNumber;
+                notificationJson = Volatile.Read(ref _latestProductionReportJson) ?? "";
                 return true;
             }
 

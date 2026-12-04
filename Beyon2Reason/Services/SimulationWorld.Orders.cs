@@ -15,6 +15,9 @@ public sealed partial class SimulationWorld
     /// <summary>A unit this close to its destination has arrived.</summary>
     public const float ArrivalRadius = 6f;
 
+    /// <summary>A unit with its own formation slot stops this close to it (a little wider: its neighbours' slots are close by).</summary>
+    public const float FormationArrivalRadius = 8f;
+
     const float NavigationCellSize = 32f;
     const int MaximumFlowFieldCount = 64;
     const byte NoFlowField = 255;
@@ -38,6 +41,7 @@ public sealed partial class SimulationWorld
     byte[] _flowFieldIndex = Array.Empty<byte>();
     byte[] _isSettled = Array.Empty<byte>();
     byte[] _touchesSettledUnit = Array.Empty<byte>();
+    byte[] _hasFormationSlot = Array.Empty<byte>(); // 1: the destination is this unit's own place in a drawn formation
 
     /// <summary>One speed per unit type, in the order of the catalog. Without a catalog there is one generic type that walks at 54 units per second.</summary>
     static float[] SpeedOfEveryUnitType(IUnitDefinitionCatalog? unitDefinitionCatalog)
@@ -61,6 +65,7 @@ public sealed partial class SimulationWorld
         Array.Resize(ref _flowFieldIndex, newCapacity);
         Array.Resize(ref _isSettled, newCapacity);
         Array.Resize(ref _touchesSettledUnit, newCapacity);
+        Array.Resize(ref _hasFormationSlot, newCapacity);
         GrowConstructionArraysTo(newCapacity);
         GrowCombatArraysTo(newCapacity);
     }
@@ -79,6 +84,7 @@ public sealed partial class SimulationWorld
         _flowFieldIndex[unitIndex] = NoFlowField;
         _isSettled[unitIndex] = 0;
         _touchesSettledUnit[unitIndex] = 0;
+        _hasFormationSlot[unitIndex] = 0;
     }
 
     /// <summary>Adds one completed unit of the given type at the end of the list and returns its index. Call it between ticks, like every change.</summary>
@@ -165,6 +171,111 @@ public sealed partial class SimulationWorld
         return unitsOrdered;
     }
 
+    /// <summary>
+    /// Orders units to walk to a drawn formation: every unit gets its own place (slot). The units all follow one flow field to the middle
+    /// of the formation (so they find their way around obstacles together); once the straight way to its own slot is open, a unit walks
+    /// straight to it and stops exactly there. Units and slots are paired by sorting both along the long side of the formation, so
+    /// units do not cross each other on the way. With more units than slots the slots are reused (units share a place); with more slots
+    /// than units an evenly spread part of them is used. Returns how many units received the order.
+    /// </summary>
+    /// <exception cref="ArgumentException">There are no slots, the lists differ in length, or a slot is outside the world.</exception>
+    public int IssueFormationOrder(IReadOnlyList<int> unitIndices, IReadOnlyList<float> slotPositionsX, IReadOnlyList<float> slotPositionsY)
+    {
+        if (slotPositionsX.Count == 0 || slotPositionsX.Count != slotPositionsY.Count)
+            throw new ArgumentException("A formation needs at least one slot, with an x and a y for each.", nameof(slotPositionsX));
+        for (int slotIndex = 0; slotIndex < slotPositionsX.Count; slotIndex++)
+        {
+            if (!(slotPositionsX[slotIndex] >= 0 && slotPositionsX[slotIndex] < Width && slotPositionsY[slotIndex] >= 0 && slotPositionsY[slotIndex] < Height))
+                throw new ArgumentException("Every slot of the formation must be inside the world.", nameof(slotPositionsX));
+        }
+
+        var orderedUnits = unitIndices
+            .Where(unitIndex => unitIndex >= 0 && unitIndex < UnitCount && _isAlive[unitIndex] != 0 && _speedOfUnitType[_unitTypeIndex[unitIndex]] > 0)
+            .Distinct()
+            .ToList();
+        if (orderedUnits.Count == 0)
+            return 0;
+
+        var slots = ChooseSlotsForUnitCount(slotPositionsX, slotPositionsY, orderedUnits.Count);
+        float centerX = slots.Average(slot => slot.X);
+        float centerY = slots.Average(slot => slot.Y);
+        int destinationCellIndex = _navigationGrid.FindNearestOpenCellIndex(centerX, centerY);
+        if (destinationCellIndex < 0)
+            return 0;
+        byte flowFieldIndex = FindOrBuildFlowField(destinationCellIndex);
+
+        PairUnitsWithSlots(orderedUnits, slots, out var pairedSlots);
+        for (int position = 0; position < orderedUnits.Count; position++)
+        {
+            int unitIndex = orderedUnits[position];
+            GiveMoveOrder(unitIndex, pairedSlots[position].X, pairedSlots[position].Y, flowFieldIndex);
+            _hasFormationSlot[unitIndex] = 1;
+        }
+        return orderedUnits.Count;
+    }
+
+    /// <summary>One slot per unit: evenly spread part of the slots when there are more, the slots used again in turn when there are fewer.</summary>
+    static List<(float X, float Y)> ChooseSlotsForUnitCount(IReadOnlyList<float> slotPositionsX, IReadOnlyList<float> slotPositionsY, int unitCount)
+    {
+        var chosenSlots = new List<(float X, float Y)>(unitCount);
+        int slotCount = slotPositionsX.Count;
+        for (int position = 0; position < unitCount; position++)
+        {
+            int slotIndex = slotCount >= unitCount ? (int)((long)position * slotCount / unitCount) : position % slotCount;
+            chosenSlots.Add((slotPositionsX[slotIndex], slotPositionsY[slotIndex]));
+        }
+        return chosenSlots;
+    }
+
+    /// <summary>
+    /// Sorts the units and the slots along the long side of the slots (then along the short side) and pairs them in that order.
+    /// The order is fully determined by positions and unit indices.
+    /// </summary>
+    void PairUnitsWithSlots(List<int> orderedUnits, List<(float X, float Y)> slots, out List<(float X, float Y)> pairedSlots)
+    {
+        float meanX = slots.Average(slot => slot.X);
+        float meanY = slots.Average(slot => slot.Y);
+        float varianceX = slots.Average(slot => (slot.X - meanX) * (slot.X - meanX));
+        float varianceY = slots.Average(slot => (slot.Y - meanY) * (slot.Y - meanY));
+        float covariance = slots.Average(slot => (slot.X - meanX) * (slot.Y - meanY));
+        float angle = 0.5f * MathF.Atan2(2f * covariance, varianceX - varianceY); // the long side of the formation
+        float longSideX = MathF.Cos(angle);
+        float longSideY = MathF.Sin(angle);
+
+        float LongCoordinate(float x, float y) => x * longSideX + y * longSideY;
+        float ShortCoordinate(float x, float y) => -x * longSideY + y * longSideX;
+
+        var unitsInOrder = orderedUnits
+            .OrderBy(unitIndex => LongCoordinate(_positionX[unitIndex], _positionY[unitIndex]))
+            .ThenBy(unitIndex => ShortCoordinate(_positionX[unitIndex], _positionY[unitIndex]))
+            .ThenBy(unitIndex => unitIndex)
+            .ToList();
+        pairedSlots = slots
+            .OrderBy(slot => LongCoordinate(slot.X, slot.Y))
+            .ThenBy(slot => ShortCoordinate(slot.X, slot.Y))
+            .ToList();
+
+        orderedUnits.Clear();
+        orderedUnits.AddRange(unitsInOrder);
+    }
+
+    /// <summary>The way straight to the unit's own destination crosses no obstacle (checked at a few points; without obstacles it always is).</summary>
+    bool IsStraightLineOpen(int unitIndex)
+    {
+        if (!_navigationGrid.HasObstacles)
+            return true;
+
+        for (int step = 1; step <= 4; step++)
+        {
+            float fraction = step / 4f;
+            float pointX = _positionX[unitIndex] + (_orderDestinationX[unitIndex] - _positionX[unitIndex]) * fraction;
+            float pointY = _positionY[unitIndex] + (_orderDestinationY[unitIndex] - _positionY[unitIndex]) * fraction;
+            if (_navigationGrid.IsBlockedAt(pointX, pointY))
+                return false;
+        }
+        return true;
+    }
+
     /// <summary>The size of the settle zone follows from how many units walk to this field's destination.</summary>
     void UpdateSettleDistanceOfFlowField(byte flowFieldIndex)
     {
@@ -192,6 +303,7 @@ public sealed partial class SimulationWorld
         _flowFieldIndex[unitIndex] = flowFieldIndex;
         _isSettled[unitIndex] = 0;
         _touchesSettledUnit[unitIndex] = 0;
+        _hasFormationSlot[unitIndex] = 0;
         return 1;
     }
 
@@ -290,8 +402,11 @@ public sealed partial class SimulationWorld
         float offsetToDestinationY = _orderDestinationY[unitIndex] - _positionY[unitIndex];
         float squaredDistanceToDestination = offsetToDestinationX * offsetToDestinationX + offsetToDestinationY * offsetToDestinationY;
 
-        bool hasArrived = squaredDistanceToDestination <= ArrivalRadius * ArrivalRadius;
-        bool hasReachedTheEndOfTheQueue = _touchesSettledUnit[unitIndex] != 0
+        bool hasFormationSlot = _hasFormationSlot[unitIndex] != 0;
+        float arrivalRadius = hasFormationSlot ? FormationArrivalRadius : ArrivalRadius;
+        bool hasArrived = squaredDistanceToDestination <= arrivalRadius * arrivalRadius;
+        // A unit with its own formation slot walks to exactly that slot; "touching a settled neighbour" must not stop it early.
+        bool hasReachedTheEndOfTheQueue = !hasFormationSlot && _touchesSettledUnit[unitIndex] != 0
             && squaredDistanceToDestination <= _settleDistanceSquaredOfFlowField[_flowFieldIndex[unitIndex]];
         if (hasArrived || hasReachedTheEndOfTheQueue)
         {
@@ -306,7 +421,7 @@ public sealed partial class SimulationWorld
         int cellIndex = _navigationGrid.CellIndexAt(_positionX[unitIndex], _positionY[unitIndex]);
         byte direction = flowField.DirectionOfCell[cellIndex];
 
-        if (cellIndex == flowField.DestinationCellIndex)
+        if (cellIndex == flowField.DestinationCellIndex || (hasFormationSlot && IsStraightLineOpen(unitIndex)))
         {
             // In the destination cell the unit walks straight to its own point.
             float distance = MathF.Sqrt(squaredDistanceToDestination);
@@ -349,6 +464,7 @@ public sealed partial class SimulationWorld
     public OrderKind GetOrderKind(int unitIndex) => _orderKind[unitIndex];
     public float GetOrderDestinationX(int unitIndex) => _orderDestinationX[unitIndex];
     public float GetOrderDestinationY(int unitIndex) => _orderDestinationY[unitIndex];
+    public bool HasFormationSlot(int unitIndex) => _hasFormationSlot[unitIndex] != 0;
     public bool IsSettled(int unitIndex) => _isSettled[unitIndex] != 0;
     public int GetUnitTypeIndex(int unitIndex) => _unitTypeIndex[unitIndex];
     public bool IsBlockedAt(float positionX, float positionY) => _navigationGrid.IsBlockedAt(positionX, positionY);

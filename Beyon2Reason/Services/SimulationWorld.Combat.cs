@@ -40,6 +40,7 @@ public sealed partial class SimulationWorld
         public int TargetGeneration;
         public int TicksLeft;
         public byte Team;
+        public ushort ShooterTypeIndex;
     }
 
     bool _combatEnabled;
@@ -364,7 +365,9 @@ public sealed partial class SimulationWorld
             TargetGeneration = _generation[targetIndex],
             TicksLeft = (int)MathF.Ceiling(flightSecondsForTheFullRange * ProjectileLifetimeFactor / _secondsPerTick) + 2,
             Team = _team[shooterIndex],
+            ShooterTypeIndex = _unitTypeIndex[shooterIndex],
         };
+        RecordMuzzleFlash(shooterIndex, targetIndex);
     }
 
     /// <summary>
@@ -407,6 +410,7 @@ public sealed partial class SimulationWorld
 
     void HitAt(Projectile projectile, bool targetIsAlive)
     {
+        RecordImpact(projectile);
         if (projectile.SplashRadius <= 0f)
         {
             if (targetIsAlive)
@@ -475,6 +479,7 @@ public sealed partial class SimulationWorld
         bool wasCompleted = _buildProgress[unitIndex] >= 1f;
 
         OnUnitKilled(unitIndex, _killerTeamOfUnit[unitIndex], unitDefinition, wasCompleted);
+        RecordDeath(unitIndex, unitDefinition);
 
         if (wasCompleted)
         {

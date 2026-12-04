@@ -1,6 +1,6 @@
 namespace Beyon2Reason.Models;
 
-/// <summary>A JSON text frame sent by the client over /sim: setCount, pause, resume, reset, move, startGame, build, assist or produce.</summary>
+/// <summary>A JSON text frame sent by the client over /sim: setCount, pause, resume, reset, move, moveFormation, startGame, build, assist or produce.</summary>
 public class SimulationCommand
 {
     public string? Type { get; set; }
@@ -24,6 +24,9 @@ public class SimulationCommand
 
     /// <summary>For "startGame": whether the fog of war hides what team 0 cannot see. Left out means yes.</summary>
     public bool? FogOfWar { get; set; }
+
+    /// <summary>For "moveFormation": the places of the drawn formation as a flat list x0, y0, x1, y1, ... (the units are <see cref="UnitIndices"/>).</summary>
+    public float[]? FormationPoints { get; set; }
 
     /// <summary>For "produce": the factory whose queue gets the units (the number of units is <see cref="Count"/>, 1 when left out).</summary>
     public int? FactoryIndex { get; set; }

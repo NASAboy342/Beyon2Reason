@@ -9,7 +9,7 @@ namespace Beyon2Reason.Api;
 
 public static class SimulationEndpoints
 {
-    const int MaximumClientMessageBytes = 4096;
+    const int MaximumClientMessageBytes = 512 * 1024; // a formation of a few thousand units carries one place for each
 
     public static void MapSimulationEndpoints(this WebApplication webApplication, ISimulationService service)
     {
@@ -73,6 +73,10 @@ public static class SimulationEndpoints
 
             if (!service.TryAcquireLatestSnapshot(lastSentSequenceNumber, out var lease))
                 continue;
+
+            // The effects of a tick (shots, impacts, build beams) go right before its snapshot is sent.
+            if (subscription.TryDequeueEffectsFrame(out byte[] effectsFrame))
+                await SendBinaryAsync(webSocket, sendLock, effectsFrame, cancellationToken);
 
             using (lease)
             {
@@ -157,6 +161,11 @@ public static class SimulationEndpoints
                         return "move needs destinationX and destinationY.";
                     service.MoveUnits(command.UnitIndices, command.DestinationX.Value, command.DestinationY.Value);
                     return null;
+                case "moveformation":
+                    if (command.UnitIndices is null || command.FormationPoints is null)
+                        return "moveFormation needs unitIndices and formationPoints.";
+                    service.MoveUnitsInFormation(command.UnitIndices, command.FormationPoints);
+                    return null;
                 case "startgame":
                     service.StartGame(command.OpponentAi ?? true, command.FogOfWar ?? true);
                     return null;
@@ -207,6 +216,19 @@ public static class SimulationEndpoints
     }
 
     static string CreateErrorMessage(string message) => JsonHelper.Serialize(new { type = "error", message });
+
+    static async Task SendBinaryAsync(WebSocket webSocket, SemaphoreSlim sendLock, byte[] data, CancellationToken cancellationToken)
+    {
+        await sendLock.WaitAsync(cancellationToken);
+        try
+        {
+            await webSocket.SendAsync(data, WebSocketMessageType.Binary, true, cancellationToken);
+        }
+        finally
+        {
+            sendLock.Release();
+        }
+    }
 
     static async Task SendTextAsync(WebSocket webSocket, SemaphoreSlim sendLock, string text, CancellationToken cancellationToken)
     {

@@ -156,6 +156,7 @@ public sealed partial class SimulationWorld
     public void AdvanceOneTick(float secondsPerTick)
     {
         _secondsPerTick = secondsPerTick;
+        ClearEffectEvents();
         int chunkCount = (UnitCount + UnitsPerChunk - 1) / UnitsPerChunk;
 
         var timings = Timings;

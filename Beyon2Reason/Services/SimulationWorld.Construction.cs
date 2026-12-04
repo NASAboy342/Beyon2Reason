@@ -42,6 +42,7 @@ public sealed partial class SimulationWorld
 
     void InitializeConstruction()
     {
+        Array.Fill(_satisfactionOfTeam, 1.0); // nothing asked yet means nothing is missing
         _canBuild = new bool[_unitDefinitions.Length][];
         for (int builderTypeIndex = 0; builderTypeIndex < _unitDefinitions.Length; builderTypeIndex++)
         {
