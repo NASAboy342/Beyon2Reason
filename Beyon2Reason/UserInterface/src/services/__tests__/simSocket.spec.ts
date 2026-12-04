@@ -122,4 +122,41 @@ describe('SimSocket', () => {
     FakeSocket.instances[0]!.onerror?.()
     expect(statuses[statuses.length - 1]).toBe('reconnecting')
   })
+
+  it('hands economy reports and order rejections to their own handlers', () => {
+    const economies: unknown[] = []
+    const rejections: unknown[] = []
+    const socket = new SimSocket(
+      { onBinary: () => {}, onServerError: () => {}, onStatus: () => {}, onEconomy: (f) => economies.push(f), onOrderRejected: (r) => rejections.push(r) },
+      'ws://test/sim',
+      (url) => new FakeSocket(url) as unknown as WebSocket,
+    )
+    socket.start()
+    const ws = FakeSocket.instances[0]!
+    ws.open()
+    const team = { team: 0, metal: 1, energy: 2, metalStorage: 3, energyStorage: 4, metalIncomePerSecond: 5, energyIncomePerSecond: 6, energyUpkeepPerSecond: 7, kills: 8 }
+    ws.onmessage?.({ data: JSON.stringify({ type: 'economy', tick: 8, teams: [team] }) })
+    ws.onmessage?.({ data: JSON.stringify({ type: 'orderRejected', command: 'build', reason: 'queueIsFull' }) })
+    ws.onmessage?.({ data: JSON.stringify({ type: 'economy', tick: 'bad', teams: [] }) }) // malformed: ignored
+    expect(economies).toHaveLength(1)
+    expect(rejections).toEqual([{ command: 'build', reason: 'queueIsFull' }])
+  })
+
+  it('works without the optional handlers (the demo view does not use them)', () => {
+    const { socket } = setup()
+    socket.start()
+    const ws = FakeSocket.instances[0]!
+    ws.open()
+    expect(() => ws.onmessage?.({ data: JSON.stringify({ type: 'economy', tick: 1, teams: [] }) })).not.toThrow()
+  })
+
+  it('sends the game commands as JSON', () => {
+    const { socket } = setup()
+    socket.start()
+    const ws = FakeSocket.instances[0]!
+    ws.open()
+    expect(socket.send({ type: 'startGame' })).toBe(true)
+    expect(socket.send({ type: 'move', unitIndices: [0], destinationX: 1, destinationY: 2 })).toBe(true)
+    expect(ws.sent.map((text) => JSON.parse(text))).toEqual([{ type: 'startGame' }, { type: 'move', unitIndices: [0], destinationX: 1, destinationY: 2 }])
+  })
 })

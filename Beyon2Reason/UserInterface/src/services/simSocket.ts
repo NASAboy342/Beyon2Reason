@@ -1,15 +1,31 @@
 import { backoffMs, buildSimUrl } from '@/helpers/simUrl'
+import { parseEconomyFrame, type EconomyFrame } from '@/helpers/economy'
+import { parseOrderRejected, type OrderRejected } from '@/helpers/rejections'
 
 export type SocketStatus = 'connecting' | 'live' | 'reconnecting' | 'closed'
 
-/** What the client may send (see Api/SimEndpoints.cs). */
-export type SimCommand = { type: 'setCount'; count: number } | { type: 'pause' } | { type: 'resume' } | { type: 'reset' }
+/** What the client may send (see Api/SimulationEndpoints.cs). */
+export type SimCommand =
+  | { type: 'setCount'; count: number }
+  | { type: 'pause' }
+  | { type: 'resume' }
+  | { type: 'reset' }
+  | { type: 'startGame' }
+  | { type: 'stopGame' }
+  | { type: 'move'; unitIndices?: number[]; destinationX: number; destinationY: number }
+  | { type: 'build'; unitIndices?: number[]; unitTypeIdentifier: string; destinationX: number; destinationY: number }
+  | { type: 'assist'; unitIndices?: number[]; targetUnitIndex: number }
+  | { type: 'produce'; factoryIndex: number; unitTypeIdentifier: string; count: number }
 
 export interface SimSocketHandlers {
   onBinary: (buffer: ArrayBuffer) => void
   /** A `{"type":"error"}` text frame from the server. The socket stays open. */
   onServerError: (message: string) => void
   onStatus: (status: SocketStatus) => void
+  /** A game's economy report (about 4 per second). */
+  onEconomy?: (frame: EconomyFrame) => void
+  /** The world dropped an order (nobody could build that, not on a metal spot, ...). */
+  onOrderRejected?: (rejection: OrderRejected) => void
 }
 
 /**
@@ -73,6 +89,13 @@ export class SimSocket {
         try {
           const frame = JSON.parse(e.data) as { type?: string; message?: string }
           if (frame.type === 'error') this.handlers.onServerError(frame.message ?? 'Unknown server error.')
+          else if (frame.type === 'economy') {
+            const economy = parseEconomyFrame(frame)
+            if (economy) this.handlers.onEconomy?.(economy)
+          } else if (frame.type === 'orderRejected') {
+            const rejection = parseOrderRejected(frame)
+            if (rejection) this.handlers.onOrderRejected?.(rejection)
+          }
         } catch {
           /* not JSON: ignore */
         }

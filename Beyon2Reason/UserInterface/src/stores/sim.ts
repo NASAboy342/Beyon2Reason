@@ -1,12 +1,17 @@
-import { markRaw, ref } from 'vue'
+import { markRaw, ref, shallowRef } from 'vue'
 import { defineStore } from 'pinia'
 import { simApi, type SimInfo } from '@/services/simApi'
 import { SimSocket, type SocketStatus } from '@/services/simSocket'
 import { SimFeed } from '@/helpers/simFeed'
 import { SnapshotError, SNAPSHOT_VERSION, isPaused } from '@/helpers/snapshot'
+import type { EconomyFrame } from '@/helpers/economy'
+import { rejectionText } from '@/helpers/rejections'
 import { budgetPercent, megabytesPerSec } from '@/helpers/simStats'
 
 export type SimStatus = 'connecting' | 'live' | 'paused' | 'reconnecting' | 'offline'
+
+/** 'demo' is the wandering stress test; 'game' is the playable game (the server swaps its world when the first connection says so). */
+export type SimMode = 'demo' | 'game'
 
 const READOUT_INTERVAL_MS = 250
 
@@ -19,6 +24,10 @@ export const useSimStore = defineStore('sim', () => {
   const info = ref<SimInfo | null>(null)
   const status = ref<SimStatus>('connecting')
   const error = ref<string | null>(null)
+  const mode = ref<SimMode>('demo')
+  const economy = shallowRef<EconomyFrame | null>(null)
+  /** The last order the world dropped, in words; `at` changes with every one so a repeated message still shows again. */
+  const rejection = shallowRef<{ text: string; at: number } | null>(null)
 
   // readout
   const count = ref(0)
@@ -36,6 +45,7 @@ export const useSimStore = defineStore('sim', () => {
   let socket: SimSocket | null = null
   let socketStatus: SocketStatus = 'connecting'
   let timer: ReturnType<typeof setInterval> | null = null
+  let modeCommandSent = false
 
   function updateStatus() {
     if (socketStatus === 'live') status.value = paused.value ? 'paused' : 'live'
@@ -64,8 +74,18 @@ export const useSimStore = defineStore('sim', () => {
     updateStatus()
   }
 
-  async function start() {
+  /** The first time the socket is live the server is told which world to run: the game (new game) or the demo (ends a running game). */
+  function sendModeCommand() {
+    if (modeCommandSent) return
+    modeCommandSent = socket?.send({ type: mode.value === 'game' ? 'startGame' : 'stopGame' }) ?? false
+  }
+
+  async function start(requestedMode: SimMode = 'demo') {
     if (socket) return
+    mode.value = requestedMode
+    modeCommandSent = false
+    economy.value = null
+    rejection.value = null
     error.value = null
     try {
       info.value = await simApi.info()
@@ -93,7 +113,10 @@ export const useSimStore = defineStore('sim', () => {
       onStatus: (s) => {
         socketStatus = s
         updateStatus()
+        if (s === 'live') sendModeCommand()
       },
+      onEconomy: (frame) => (economy.value = frame),
+      onOrderRejected: (rejected) => (rejection.value = { text: rejectionText(rejected), at: performance.now() }),
     })
     socket.start()
     timer = setInterval(refreshReadout, READOUT_INTERVAL_MS)
@@ -104,6 +127,7 @@ export const useSimStore = defineStore('sim', () => {
     timer = null
     socket?.stop()
     socket = null
+    economy.value = null
     feed.clear()
   }
 
@@ -123,8 +147,8 @@ export const useSimStore = defineStore('sim', () => {
   const setError = (message: string) => (error.value = message)
 
   return {
-    feed, info, status, error,
+    feed, info, status, error, mode, economy, rejection,
     count, paused, tick, tickRateHz, serverTickMs, budgetPct, snapshotsPerSec, mbPerSec, fps, worldWidth, worldHeight,
-    start, stop, setCount, pause, resume, togglePause, reset, clearError, setError,
+    start, stop, send, setCount, pause, resume, togglePause, reset, clearError, setError,
   }
 })

@@ -23,9 +23,10 @@ The Debug backend binds 8000 (or `BEYON2REASON_PORT`) if free, else up to 5 rand
 The chosen port is written to `<temp>/beyon2reason-api-port`; the Vite proxy reads it per request.
 
 ## Using the app
+- **Game** (sidebar): a playable 2D war on a 4096×4096 map. You are the blue Commander at the left edge, the red Commander on the right is idle (an AI comes later). Gather metal (extractors on the amber diamonds) and energy (solar, wind), build a vehicle plant and an army. **Select**: drag a box (Shift adds) or click. **Orders**: with units selected press **M** and click the ground, or right-click the map and choose *Move here*. **Build**: select the Commander or a Construction Vehicle, click a structure in the panel (cost shown), click the map to place it (Esc cancels); several builders can help with *Assist construction* (right-click the building site). **Produce**: select a Vehicle Plant and queue units (×1, ×5). **View**: wheel zooms, W A S D / arrows / middle-drag pan, F fits, the minimap moves the view. The bar on top shows metal, energy (with income per second) and kills; when an order is refused a message says why. *New game* starts again.
 - **Simulation** (sidebar): live view of the C# simulation. Choose how many units (1k–1M), Pause/Resume, Reset, Fit view. Drag to pan, scroll to zoom. With the canvas focused: Space or Enter pause/resume, R reset, F fit. Right-click the canvas for the same actions.
 - The overlay shows the server tick time and how much of the 33 ms tick budget it uses (red above 100 %), snapshots per second, data rate and render fps.
-- The simulation only runs while the Simulation view is open (it sleeps when nobody is watching).
+- The simulation only runs while the Simulation or Game view is open (it sleeps when nobody is watching). Opening the Game starts a new game; opening the Simulation goes back to the wandering demo.
 
 ## Benchmark (no UI)
 `dotnet test -c Release --filter "Category=Benchmark" --logger "console;verbosity=detailed"` prints the tick time for 10k … 1M units, on 1 thread and on all cores. Use Release: Debug numbers are 3–4× worse.

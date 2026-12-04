@@ -285,4 +285,19 @@ public class SimulationGameModeTests
 
         Assert.That(subscription.TryDequeueNotification(out _), Is.False);
     }
+
+    [Test]
+    public async Task StopGame_WithoutAGame_LeavesTheDemoWorldAlone()
+    {
+        using var service = CreateService(demoUnitCount: 300);
+        using var subscription = service.Subscribe();
+        service.SetUnitCount(120);
+        await WaitForSnapshotAsync(service, header => header.UnitCount == 120u);
+
+        service.StopGame(); // no game runs: must not rebuild the demo world with its initial 300 units
+        await Task.Delay(300);
+
+        var (header, _) = await WaitForSnapshotAsync(service, snapshotHeader => snapshotHeader.UnitCount > 0u);
+        Assert.That(header.UnitCount, Is.EqualTo(120u));
+    }
 }

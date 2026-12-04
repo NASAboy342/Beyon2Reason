@@ -23,13 +23,14 @@ export async function withoutIcon(page: Page): Promise<string[]> {
   }, CLICKABLE)
 }
 
-const ROUTES = ['/#/', '/#/simulation']
+const ROUTES = ['/#/', '/#/simulation', '/#/game']
 
 for (const route of ROUTES) {
   test(`${route}: every clickable has an icon`, async ({ page }) => {
     await page.goto(route)
     await expect(page.getByTestId('app-shell')).toBeVisible()
     if (route.endsWith('simulation')) await expect(page.getByTestId('sim-status')).toHaveAttribute('data-status', /live|paused|offline/, { timeout: 15_000 })
+    if (route.endsWith('game')) await expect(page.getByTestId('game-status')).toHaveAttribute('data-status', /live|paused|offline/, { timeout: 15_000 })
     expect(await withoutIcon(page)).toEqual([])
   })
 }
@@ -58,6 +59,52 @@ test('simulation: every visible clickable is keyboard-focusable (rule 9)', async
   expect(notFocusable).toEqual([])
   // the canvas is one of them
   expect(await page.getByTestId('sim-canvas').evaluate((el) => (el as HTMLElement).tabIndex)).toBeGreaterThanOrEqual(0)
+})
+
+test('game: with a commander selected every clickable has an icon, and the menu items too', async ({ page }) => {
+  await page.goto('/#/game')
+  await expect(page.getByTestId('game-canvas')).toHaveAttribute('data-unit-count', '2', { timeout: 15_000 })
+  const canvas = page.getByTestId('game-canvas')
+  await expect(canvas).not.toHaveAttribute('data-camera-zoom', '1.00000')
+  const box = (await canvas.boundingBox())!
+  const zoom = Number(await canvas.getAttribute('data-camera-zoom'))
+  const cx = Number(await canvas.getAttribute('data-camera-cx'))
+  const cy = Number(await canvas.getAttribute('data-camera-cy'))
+  await page.mouse.click(box.x + box.width / 2 + (512 - cx) * zoom, box.y + box.height / 2 + (2048 - cy) * zoom)
+  await expect(canvas).toHaveAttribute('data-selected-count', '1')
+  await expect(page.getByTestId('build-options')).toBeVisible()
+  expect(await withoutIcon(page)).toEqual([])
+
+  await canvas.click({ button: 'right', position: { x: 400, y: 150 } })
+  await expect(page.getByTestId('context-menu')).toBeVisible()
+  expect(await withoutIcon(page)).toEqual([])
+})
+
+test('game: every visible clickable is keyboard-focusable and Enter activates a build button', async ({ page }) => {
+  await page.goto('/#/game')
+  await expect(page.getByTestId('game-canvas')).toHaveAttribute('data-unit-count', '2', { timeout: 15_000 })
+  const canvas = page.getByTestId('game-canvas')
+  await expect(canvas).not.toHaveAttribute('data-camera-zoom', '1.00000')
+  const box = (await canvas.boundingBox())!
+  const zoom = Number(await canvas.getAttribute('data-camera-zoom'))
+  const cx = Number(await canvas.getAttribute('data-camera-cx'))
+  const cy = Number(await canvas.getAttribute('data-camera-cy'))
+  await page.mouse.click(box.x + box.width / 2 + (512 - cx) * zoom, box.y + box.height / 2 + (2048 - cy) * zoom)
+  await expect(page.getByTestId('build-solarCollector')).toBeVisible()
+  const notFocusable = await page.evaluate(() => {
+    const bad: string[] = []
+    for (const el of Array.from(document.querySelectorAll<HTMLElement>('button, a[href], [role="menuitem"], [tabindex]'))) {
+      const r = el.getBoundingClientRect()
+      if (r.width === 0 || r.height === 0 || el.hasAttribute('data-icon-exempt')) continue
+      if (el.tabIndex < 0) bad.push(el.getAttribute('data-testid') ?? el.tagName)
+    }
+    return bad
+  })
+  expect(notFocusable).toEqual([])
+
+  await page.getByTestId('build-solarCollector').focus()
+  await page.keyboard.press('Enter')
+  await expect(canvas).toHaveAttribute('data-placing', 'solarCollector')
 })
 
 test('the audit really looks at the controls (not an empty selection)', async ({ page }) => {

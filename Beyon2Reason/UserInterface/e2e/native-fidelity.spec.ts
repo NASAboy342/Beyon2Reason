@@ -27,3 +27,26 @@ test('simulation in WebKit: no overflow, and WebGL2 renders the units when WebKi
   await expect(page.getByTestId('sim-status')).toHaveAttribute('data-status', /live|paused/, { timeout: 15_000 })
   await expect(page.getByTestId('sim-canvas')).not.toHaveAttribute('data-drawn-units', '0', { timeout: 8000 })
 })
+
+test('game in WebKit: no overflow, and the game runs (selection, build panel) when WebKit offers WebGL2', async ({ page }) => {
+  await page.goto('/#/game')
+  await expect(page.getByTestId('game-canvas')).toBeVisible()
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0)
+
+  const webgl2 = await page.evaluate(() => !!document.createElement('canvas').getContext('webgl2'))
+  if (!webgl2) {
+    await expect(page.getByTestId('game-error')).toContainText(/WebGL2/)
+    return
+  }
+  await expect(page.getByTestId('game-canvas')).toHaveAttribute('data-unit-count', '2', { timeout: 15_000 })
+  await expect(page.getByTestId('metal-stock')).toHaveText('1000', { timeout: 15_000 })
+  const canvas = page.getByTestId('game-canvas')
+  await expect(canvas).not.toHaveAttribute('data-camera-zoom', '1.00000')
+  const box = (await canvas.boundingBox())!
+  const zoom = Number(await canvas.getAttribute('data-camera-zoom'))
+  const cx = Number(await canvas.getAttribute('data-camera-cx'))
+  const cy = Number(await canvas.getAttribute('data-camera-cy'))
+  await page.mouse.click(box.x + box.width / 2 + (512 - cx) * zoom, box.y + box.height / 2 + (2048 - cy) * zoom)
+  await expect(canvas).toHaveAttribute('data-selected-count', '1')
+  await expect(page.getByTestId('build-solarCollector')).toBeVisible()
+})

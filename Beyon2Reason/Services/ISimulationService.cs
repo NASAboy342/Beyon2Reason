@@ -71,7 +71,7 @@ public interface ISimulationService
     /// <exception cref="InvalidOperationException">The unit definitions or the game rules are not available.</exception>
     void StartGame();
 
-    /// <summary>Goes back to the wandering demo world.</summary>
+    /// <summary>Goes back to the wandering demo world. Does nothing when no game is running.</summary>
     void StopGame();
 
     /// <summary>

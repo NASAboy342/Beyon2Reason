@@ -162,6 +162,9 @@ public sealed class SimulationService : ISimulationService, IDisposable
 
     public void StopGame()
     {
+        if (!_isGameMode)
+            return; // nothing to stop: the demo world keeps its units (a view may send this safely every time it opens)
+
         _isGameMode = false;
         _pendingCommands.Enqueue(() => _world = CreateDemoWorld());
     }

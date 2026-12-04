@@ -137,6 +137,15 @@ export const ICONS = {
   'message-circle': [path('M7.9 20A9 9 0 1 0 4 16.1L2 22Z')],
   send: [path('m22 2-7 20-4-9-9-4Z'), path('M22 2 11 13')],
   reply: [path('M9 17 4 12l5-5'), path('M20 18v-2a4 4 0 0 0-4-4H4')],
+  // game
+  game: [line(6, 12, 10, 12), line(8, 10, 8, 14), line(15, 13, 15.01, 13), line(18, 11, 18.01, 11), rect(2, 6, 20, 12, 4)],
+  box: [path('M21 8 12 3 3 8v8l9 5 9-5z'), path('m3 8 9 5 9-5'), line(12, 13, 12, 21)],
+  move: [poly('5 9 2 12 5 15'), poly('9 5 12 2 15 5'), poly('15 19 12 22 9 19'), poly('19 9 22 12 19 15'), line(2, 12, 22, 12), line(12, 2, 12, 22)],
+  hammer: [path('m15 12-8.5 8.5a2.12 2.12 0 0 1-3-3L12 9'), path('M17.64 15 22 10.64'), path('m20.91 11.7-1.25-1.25c-.6-.6-.93-1.4-.93-2.25v-.86L16.01 4.6a5.56 5.56 0 0 0-3.94-1.64H9l.92.82A6.18 6.18 0 0 1 12 8.4v1.56l2 2h2.47l2.26 1.91')],
+  factory: [path('M2 20V9l6 4V9l6 4V5h4v15z'), line(2, 20, 22, 20)],
+  users: [circle(9, 8, 4), path('M2 21a7 7 0 0 1 14 0'), path('M16 4a4 4 0 0 1 0 8'), path('M22 21a7 7 0 0 0-4-6.3')],
+  map: [poly('3 6 9 3 15 6 21 3 21 18 15 21 9 18 3 21'), line(9, 3, 9, 18), line(15, 6, 15, 21)],
+  pointer: [path('m4 4 7 17 2.5-7.5L21 11z')],
 } satisfies Record<string, IconShape[]>
 
 export type IconName = keyof typeof ICONS

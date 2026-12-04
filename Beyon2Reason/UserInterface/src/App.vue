@@ -34,6 +34,15 @@ const themeStore = useThemeStore()
           <AppIcon name="network" :size="16" />
           Simulation
         </RouterLink>
+        <RouterLink
+          to="/game"
+          data-testid="nav-game"
+          class="flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-[13px] text-muted hover:bg-surface-hover hover:text-text"
+          active-class="bg-surface-hover font-semibold !text-text"
+        >
+          <AppIcon name="game" :size="16" />
+          Game
+        </RouterLink>
       </nav>
     </aside>
 

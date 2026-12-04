@@ -2,7 +2,8 @@
  * Binary snapshot sent by the backend over /sim (version 1, little-endian). Mirrors Beyon2Reason/Helper/SnapshotLayout.cs.
  *
  *   header, 32 bytes:  u32 magic "SNAP" · u32 tick · u32 count · u32 lastTickMicros · f32 worldW · f32 worldH · u32 tickRateHz · u32 flags
- *   then count × 12 bytes: f32 x · f32 y · u32 meta (team in the low 8 bits, unit type index in bits 8-23; only the team is read here)
+ *   then count × 12 bytes: f32 x · f32 y · u32 meta
+ *   meta: bits 0-7 team · bits 8-23 unit type index · bits 24-29 health fraction (a site: build progress) in 63 steps · bit 30 building site · bit 31 dead slot
  *
  * The unit block starts at offset 32 (4-byte aligned), so it is exposed as typed-array VIEWS over the received buffer: nothing is copied.
  */
@@ -67,3 +68,16 @@ export function parseSnapshot(buffer: ArrayBuffer): ParsedSnapshot {
 }
 
 export const isPaused = (header: SnapshotHeader): boolean => (header.flags & FLAG_PAUSED) !== 0
+
+// --- the meta word of a unit ---
+export const META_FRACTION_STEPS = 63
+const SITE_BIT = 0x40000000
+const DEAD_BIT = 0x80000000
+
+export const metaTeam = (meta: number): number => meta & 0xff
+export const metaUnitType = (meta: number): number => (meta >>> 8) & 0xffff
+/** Health of a finished unit, build progress of a site: 0 to 1. */
+export const metaFraction = (meta: number): number => ((meta >>> 24) & 0x3f) / META_FRACTION_STEPS
+export const metaIsSite = (meta: number): boolean => (meta & SITE_BIT) !== 0
+/** A dead slot: it stays in the list until a later unit reuses it. Never draw it. */
+export const metaIsDead = (meta: number): boolean => (meta & DEAD_BIT) !== 0

@@ -9,15 +9,15 @@ const TAGS = new Set(['path', 'circle', 'rect', 'line', 'ellipse', 'polyline'])
 describe('icon set', () => {
   it('has a reasonable number of icons, each with at least one shape', () => {
     expect(names.length).toBeGreaterThan(30)
-    for (const n of names) expect(ICONS[n].length, n).toBeGreaterThan(0)
+    for (const n of names) expect(ICONS[n].length).toBeGreaterThan(0)
   })
 
   it('only uses supported SVG elements and non-empty attributes', () => {
     for (const n of names)
       for (const [tag, attrs] of ICONS[n]) {
         expect(TAGS.has(tag), `${n}: ${tag}`).toBe(true)
-        expect(Object.keys(attrs).length, n).toBeGreaterThan(0)
-        for (const v of Object.values(attrs)) expect(String(v).length, n).toBeGreaterThan(0)
+        expect(Object.keys(attrs).length).toBeGreaterThan(0)
+        for (const v of Object.values(attrs)) expect(String(v).length).toBeGreaterThan(0)
       }
   })
 
@@ -25,9 +25,9 @@ describe('icon set', () => {
     for (const n of names) {
       const w = mount(AppIcon, { props: { name: n } })
       const svg = w.find('svg')
-      expect(svg.exists(), n).toBe(true)
+      expect(svg.exists()).toBe(true)
       expect(svg.attributes('data-icon-name')).toBe(n)
-      expect(svg.element.querySelectorAll('path,circle,rect,line,ellipse,polyline').length, n).toBe(ICONS[n].length)
+      expect(svg.element.querySelectorAll('path,circle,rect,line,ellipse,polyline').length).toBe(ICONS[n].length)
     }
   })
 })
