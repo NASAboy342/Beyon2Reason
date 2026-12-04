@@ -5,6 +5,7 @@ import { SimSocket, type SocketStatus } from '@/services/simSocket'
 import { SimFeed } from '@/helpers/simFeed'
 import { SnapshotError, SNAPSHOT_VERSION, isPaused } from '@/helpers/snapshot'
 import type { EconomyFrame } from '@/helpers/economy'
+import type { FogFrame } from '@/helpers/fog'
 import { rejectionText } from '@/helpers/rejections'
 import { budgetPercent, megabytesPerSec } from '@/helpers/simStats'
 
@@ -27,6 +28,9 @@ export const useSimStore = defineStore('sim', () => {
   const mode = ref<SimMode>('demo')
   /** Whether an AI plays the other team in the game (the server keeps the setting for "New game"). */
   const opponentAi = ref(true)
+  /** Whether the fog of war hides what you cannot see (kept by the server for "New game"). */
+  const fogOfWar = ref(true)
+  const fog = shallowRef<FogFrame | null>(null)
   const economy = shallowRef<EconomyFrame | null>(null)
   /** The last order the world dropped, in words; `at` changes with every one so a repeated message still shows again. */
   const rejection = shallowRef<{ text: string; at: number } | null>(null)
@@ -79,13 +83,15 @@ export const useSimStore = defineStore('sim', () => {
   /** The first time the socket is live the server is told which world to run: the game (new game) or the demo (ends a running game). */
   function sendModeCommand() {
     if (modeCommandSent) return
-    modeCommandSent = socket?.send(mode.value === 'game' ? { type: 'startGame', opponentAi: opponentAi.value } : { type: 'stopGame' }) ?? false
+    modeCommandSent = socket?.send(mode.value === 'game' ? { type: 'startGame', opponentAi: opponentAi.value, fogOfWar: fogOfWar.value } : { type: 'stopGame' }) ?? false
   }
 
-  async function start(requestedMode: SimMode = 'demo', options: { opponentAi?: boolean } = {}) {
+  async function start(requestedMode: SimMode = 'demo', options: { opponentAi?: boolean; fogOfWar?: boolean } = {}) {
     if (socket) return
     mode.value = requestedMode
     if (options.opponentAi !== undefined) opponentAi.value = options.opponentAi
+    if (options.fogOfWar !== undefined) fogOfWar.value = options.fogOfWar
+    fog.value = null
     modeCommandSent = false
     economy.value = null
     rejection.value = null
@@ -119,6 +125,7 @@ export const useSimStore = defineStore('sim', () => {
         if (s === 'live') sendModeCommand()
       },
       onEconomy: (frame) => (economy.value = frame),
+      onFog: (frame) => (fog.value = frame),
       onOrderRejected: (rejected) => (rejection.value = { text: rejectionText(rejected), at: performance.now() }),
     })
     socket.start()
@@ -131,6 +138,7 @@ export const useSimStore = defineStore('sim', () => {
     socket?.stop()
     socket = null
     economy.value = null
+    fog.value = null
     feed.clear()
   }
 
@@ -147,15 +155,16 @@ export const useSimStore = defineStore('sim', () => {
   const togglePause = () => (feed.header && isPaused(feed.header) ? resume() : pause())
   const reset = () => send({ type: 'reset' })
   /** A new game with or without the AI opponent (also the way to switch the opponent). */
-  function startNewGame(withOpponentAi: boolean): boolean {
+  function startNewGame(withOpponentAi: boolean, withFogOfWar: boolean = fogOfWar.value): boolean {
     opponentAi.value = withOpponentAi
-    return send({ type: 'startGame', opponentAi: withOpponentAi })
+    fogOfWar.value = withFogOfWar
+    return send({ type: 'startGame', opponentAi: withOpponentAi, fogOfWar: withFogOfWar })
   }
   const clearError = () => (error.value = null)
   const setError = (message: string) => (error.value = message)
 
   return {
-    feed, info, status, error, mode, opponentAi, economy, rejection,
+    feed, info, status, error, mode, opponentAi, fogOfWar, fog, economy, rejection,
     count, paused, tick, tickRateHz, serverTickMs, budgetPct, snapshotsPerSec, mbPerSec, fps, worldWidth, worldHeight,
     start, stop, send, startNewGame, setCount, pause, resume, togglePause, reset, clearError, setError,
   }

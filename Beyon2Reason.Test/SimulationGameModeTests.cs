@@ -416,7 +416,7 @@ public class SimulationGameModeTests
     }
 
     [Test]
-    public async Task WithFogOff_NothingIsHidden_AndNoFogFrameIsSent()
+    public async Task WithFogOff_NothingIsHidden_AndTheOnlyFogFrameSaysItIsOff()
     {
         using var service = CreateService();
         using var subscription = service.Subscribe();
@@ -425,9 +425,11 @@ public class SimulationGameModeTests
 
         var (_, metaWords) = await WaitForSnapshotAsync(service, header => header.UnitCount == 2u);
         Assert.That(metaWords.Any(SnapshotLayout.IsHidden), Is.False);
+        var firstFogFrame = await WaitForNotificationAsync(subscription, "fog");
+        Assert.That((bool)firstFogFrame["enabled"]!, Is.False, "so a client that still shows the old fog clears it");
         await Task.Delay(1500);
         while (subscription.TryDequeueNotification(out string notificationJson))
-            Assert.That((string?)JObject.Parse(notificationJson)["type"], Is.Not.EqualTo("fog"));
+            Assert.That((string?)JObject.Parse(notificationJson)["type"], Is.Not.EqualTo("fog"), "no more fog frames");
     }
 
     [Test]

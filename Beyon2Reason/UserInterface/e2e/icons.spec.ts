@@ -23,7 +23,7 @@ export async function withoutIcon(page: Page): Promise<string[]> {
   }, CLICKABLE)
 }
 
-const ROUTES = ['/#/', '/#/simulation', '/#/game?ai=off']
+const ROUTES = ['/#/', '/#/simulation', '/#/game?ai=off&fog=off']
 
 for (const route of ROUTES) {
   test(`${route}: every clickable has an icon`, async ({ page }) => {
@@ -62,7 +62,7 @@ test('simulation: every visible clickable is keyboard-focusable (rule 9)', async
 })
 
 test('game: with a commander selected every clickable has an icon, and the menu items too', async ({ page }) => {
-  await page.goto('/#/game?ai=off')
+  await page.goto('/#/game?ai=off&fog=off')
   await expect(page.getByTestId('game-canvas')).toHaveAttribute('data-unit-count', '2', { timeout: 15_000 })
   const canvas = page.getByTestId('game-canvas')
   await expect(canvas).not.toHaveAttribute('data-camera-zoom', '1.00000')
@@ -81,7 +81,7 @@ test('game: with a commander selected every clickable has an icon, and the menu 
 })
 
 test('game: every visible clickable is keyboard-focusable and Enter activates a build button', async ({ page }) => {
-  await page.goto('/#/game?ai=off')
+  await page.goto('/#/game?ai=off&fog=off')
   await expect(page.getByTestId('game-canvas')).toHaveAttribute('data-unit-count', '2', { timeout: 15_000 })
   const canvas = page.getByTestId('game-canvas')
   await expect(canvas).not.toHaveAttribute('data-camera-zoom', '1.00000')

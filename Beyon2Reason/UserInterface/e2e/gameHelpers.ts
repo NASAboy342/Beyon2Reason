@@ -1,8 +1,9 @@
 import { expect, type Locator, type Page } from '@playwright/test'
 
-/** Most tests play against an idle rival (?ai=off): their unit counts must stay predictable. */
-export const GAME_ROUTE = '/#/game?ai=off'
-export const GAME_ROUTE_WITH_AI = '/#/game?ai=on'
+/** Most tests play against an idle rival without fog (?ai=off&fog=off): their unit counts and what they see must stay predictable. */
+export const GAME_ROUTE = '/#/game?ai=off&fog=off'
+export const GAME_ROUTE_WITH_AI = '/#/game?ai=on&fog=off'
+export const GAME_ROUTE_WITH_FOG = '/#/game?ai=off&fog=on'
 
 /** Where team 0's commander starts (Beyon2Reason/GameData/gameRules.json). */
 export const COMMANDER_START = { x: 512, y: 2048 }

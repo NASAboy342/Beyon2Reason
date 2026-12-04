@@ -1,6 +1,7 @@
 import { backoffMs, buildSimUrl } from '@/helpers/simUrl'
 import { parseEconomyFrame, type EconomyFrame } from '@/helpers/economy'
 import { parseOrderRejected, type OrderRejected } from '@/helpers/rejections'
+import { parseFogFrame, type FogFrame } from '@/helpers/fog'
 
 export type SocketStatus = 'connecting' | 'live' | 'reconnecting' | 'closed'
 
@@ -10,7 +11,7 @@ export type SimCommand =
   | { type: 'pause' }
   | { type: 'resume' }
   | { type: 'reset' }
-  | { type: 'startGame'; opponentAi?: boolean }
+  | { type: 'startGame'; opponentAi?: boolean; fogOfWar?: boolean }
   | { type: 'stopGame' }
   | { type: 'move'; unitIndices?: number[]; destinationX: number; destinationY: number }
   | { type: 'build'; unitIndices?: number[]; unitTypeIdentifier: string; destinationX: number; destinationY: number }
@@ -27,6 +28,8 @@ export interface SimSocketHandlers {
   onEconomy?: (frame: EconomyFrame) => void
   /** The world dropped an order (nobody could build that, not on a metal spot, ...). */
   onOrderRejected?: (rejection: OrderRejected) => void
+  /** What the viewer's team knows of the map (once a second, in a game with fog of war). */
+  onFog?: (frame: FogFrame | null) => void
 }
 
 /**
@@ -93,6 +96,11 @@ export class SimSocket {
           else if (frame.type === 'economy') {
             const economy = parseEconomyFrame(frame)
             if (economy) this.handlers.onEconomy?.(economy)
+          } else if (frame.type === 'fog') {
+            // {"type":"fog","enabled":false}: the game runs without fog, so any fog still on screen goes away
+            const fog = parseFogFrame(frame)
+            if (fog) this.handlers.onFog?.(fog)
+            else if ((frame as { enabled?: unknown }).enabled === false) this.handlers.onFog?.(null)
           } else if (frame.type === 'orderRejected') {
             const rejection = parseOrderRejected(frame)
             if (rejection) this.handlers.onOrderRejected?.(rejection)

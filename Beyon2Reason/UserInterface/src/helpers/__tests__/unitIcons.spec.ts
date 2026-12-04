@@ -12,4 +12,10 @@ describe('unit icons', () => {
     expect(unitIcon({ identifier: 'brandNew', kind: 'factory' })).toBe('factory')
     expect(unitIcon({ identifier: 'brandNew', kind: 'combatUnit' })).toBe('crosshair')
   })
+
+  it('the second-tier types of the shipped data have icons that exist', () => {
+    for (const identifier of ['radarTower', 'fusionReactor', 'advancedMetalExtractor', 'advancedVehiclePlant', 'advancedConstructionVehicle', 'heavyTank']) {
+      expect(ICONS[unitIcon({ identifier, kind: 'building' })]).toBeDefined()
+    }
+  })
 })

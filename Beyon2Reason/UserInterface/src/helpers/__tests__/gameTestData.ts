@@ -25,15 +25,15 @@ function def(
 ): UnitDefinitionDto {
   return {
     identifier, name, kind, radius, buildPower, buildList, metalCost, energyCost,
-    techLevel: 1, health: 300, speed: kind === 'building' || kind === 'factory' ? 0 : 50, buildTime: 1000, buildRange: 100, sightRange: 300, weapons: [],
+    techLevel: 1, radarRange: 0, health: 300, speed: kind === 'building' || kind === 'factory' ? 0 : 50, buildTime: 1000, buildRange: 100, sightRange: 300, weapons: [],
   }
 }
 
 export const TYPE = Object.fromEntries(DEFINITIONS.map((definition, index) => [definition.identifier, index])) as Record<string, number>
 
 /** meta word: team, type, fraction (0..63), flags. */
-export function meta(team: number, type: number, fraction = 63, flags: { site?: boolean; dead?: boolean } = {}): number {
-  return (team | (type << 8) | (fraction << 24) | (flags.site ? 0x40000000 : 0) | (flags.dead ? 0x80000000 : 0)) >>> 0
+export function meta(team: number, type: number, fraction = 63, flags: { site?: boolean; dead?: boolean; radar?: boolean; hidden?: boolean } = {}): number {
+  return (team | (type << 8) | (flags.radar ? 0x10000 : 0) | (flags.hidden ? 0x20000 : 0) | (fraction << 24) | (flags.site ? 0x40000000 : 0) | (flags.dead ? 0x80000000 : 0)) >>> 0
 }
 
 export interface TestUnit {

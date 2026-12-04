@@ -24,6 +24,7 @@ export interface UnitDefinitionDto {
   buildPower: number
   buildRange: number
   sightRange: number
+  radarRange: number
   buildList: string[]
   weapons: WeaponDto[]
 }

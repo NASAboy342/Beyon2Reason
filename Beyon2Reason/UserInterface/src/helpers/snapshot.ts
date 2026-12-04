@@ -3,7 +3,8 @@
  *
  *   header, 32 bytes:  u32 magic "SNAP" · u32 tick · u32 count · u32 lastTickMicros · f32 worldW · f32 worldH · u32 tickRateHz · u32 flags
  *   then count × 12 bytes: f32 x · f32 y · u32 meta
- *   meta: bits 0-7 team · bits 8-23 unit type index · bits 24-29 health fraction (a site: build progress) in 63 steps · bit 30 building site · bit 31 dead slot
+ *   meta: bits 0-7 team · bits 8-15 unit type index · bit 16 radar dot (an enemy only radar detects) · bit 17 hidden (an enemy in the fog: do not draw) ·
+ *         bits 24-29 health fraction (a site: build progress) in 63 steps · bit 30 building site · bit 31 dead slot
  *
  * The unit block starts at offset 32 (4-byte aligned), so it is exposed as typed-array VIEWS over the received buffer: nothing is copied.
  */
@@ -73,11 +74,18 @@ export const isPaused = (header: SnapshotHeader): boolean => (header.flags & FLA
 export const META_FRACTION_STEPS = 63
 const SITE_BIT = 0x40000000
 const DEAD_BIT = 0x80000000
+const RADAR_DOT_BIT = 0x10000
+const HIDDEN_BIT = 0x20000
 
 export const metaTeam = (meta: number): number => meta & 0xff
-export const metaUnitType = (meta: number): number => (meta >>> 8) & 0xffff
+export const metaUnitType = (meta: number): number => (meta >>> 8) & 0xff
 /** Health of a finished unit, build progress of a site: 0 to 1. */
 export const metaFraction = (meta: number): number => ((meta >>> 24) & 0x3f) / META_FRACTION_STEPS
 export const metaIsSite = (meta: number): boolean => (meta & SITE_BIT) !== 0
 /** A dead slot: it stays in the list until a later unit reuses it. Never draw it. */
 export const metaIsDead = (meta: number): boolean => (meta & DEAD_BIT) !== 0
+
+/** An enemy that only radar detects: draw a small anonymous dot of its team (its type and health are not sent). */
+export const metaIsRadarDot = (meta: number): boolean => (meta & RADAR_DOT_BIT) !== 0
+/** An enemy the viewer cannot see: its position is not even sent. Never draw it. */
+export const metaIsHidden = (meta: number): boolean => (meta & HIDDEN_BIT) !== 0

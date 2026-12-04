@@ -84,7 +84,7 @@ public sealed class SimulationService : ISimulationService, IDisposable
         _worldIsAGame = true;
         if (_fogOfWar)
             _world.EnableFogOfWar(0); // the person at the keyboard is team 0
-        _fogFrameIsDue = _fogOfWar;
+        _fogFrameIsDue = true; // with fog the map, without fog a "fog is off" frame, so a client clears the old fog
         _aiPlayers = _opponentAi && _unitDefinitionCatalog is not null && _gameRules is not null
             ? _gameRules.TeamStarts
                 .Where(teamStart => teamStart.TeamIndex != 0)
@@ -342,7 +342,8 @@ public sealed class SimulationService : ISimulationService, IDisposable
 
             if (worldAdvanced || _hasUnpublishedChange)
                 PublishSnapshot();
-            if (_worldIsAGame && _world.FogViewerTeam is not null && (_fogFrameIsDue || (worldAdvanced && _world.TickNumber % TicksBetweenFogFrames == 0)))
+            bool fogFrameIsDue = _fogFrameIsDue || (_world.FogViewerTeam is not null && worldAdvanced && _world.TickNumber % TicksBetweenFogFrames == 0);
+            if (_worldIsAGame && fogFrameIsDue)
                 PublishFogFrame();
             if (_worldIsAGame && (_hasUnpublishedChange || (worldAdvanced && _world.TickNumber % TicksBetweenEconomyReports == 0)))
                 PublishEconomyReport();
@@ -426,7 +427,14 @@ public sealed class SimulationService : ISimulationService, IDisposable
     void PublishFogFrame()
     {
         _fogFrameIsDue = false;
-        int viewerTeam = _world.FogViewerTeam!.Value;
+        if (_world.FogViewerTeam is not { } viewerTeam)
+        {
+            string fogIsOffJson = JsonHelper.Serialize(new { type = "fog", enabled = false });
+            foreach (var subscription in CopyOfSubscriptions())
+                subscription.SetLatestFogFrame(fogIsOffJson);
+            return;
+        }
+
         string frameJson = JsonHelper.Serialize(new
         {
             type = "fog",

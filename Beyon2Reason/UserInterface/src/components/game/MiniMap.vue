@@ -10,11 +10,13 @@ import type { SimFeed } from '@/helpers/simFeed'
 import type { Camera } from '@/helpers/camera'
 import type { GameRulesDto } from '@/helpers/gameTypes'
 import { cameraRectOnMinimap, minimapToWorld } from '@/helpers/minimap'
-import { metaIsDead, metaIsSite, metaTeam, UNIT_WORDS } from '@/helpers/snapshot'
+import { metaIsDead, metaIsHidden, metaIsRadarDot, metaIsSite, metaTeam, UNIT_WORDS } from '@/helpers/snapshot'
+import { fillFogImage, type FogFrame } from '@/helpers/fog'
 
 const props = defineProps<{
   feed: SimFeed
   rules: GameRulesDto | null
+  fog?: FogFrame | null
   getView: () => { camera: Camera; viewWidth: number; viewHeight: number } | null
   size?: number
 }>()
@@ -53,13 +55,15 @@ function draw() {
     const palette = TEAM_COLORS.map(color)
     for (let index = 0; index < units.count; index++) {
       const meta = units.u32[index * UNIT_WORDS + 2]!
-      if (metaIsDead(meta)) continue
+      if (metaIsDead(meta) || metaIsHidden(meta)) continue
       context.fillStyle = palette[metaTeam(meta) & 3]!
-      context.globalAlpha = metaIsSite(meta) ? 0.45 : 1
+      context.globalAlpha = metaIsSite(meta) || metaIsRadarDot(meta) ? 0.45 : 1
       context.fillRect((units.f32[index * UNIT_WORDS]! / mapWidth) * size - 1, (units.f32[index * UNIT_WORDS + 1]! / mapHeight) * size - 1, 3, 3)
     }
     context.globalAlpha = 1
   }
+
+  drawFog(context, size)
 
   const view = props.getView()
   if (view && view.viewWidth > 0) {
@@ -68,6 +72,27 @@ function draw() {
     context.strokeStyle = color('text')
     context.strokeRect(rect.x, rect.y, rect.width, rect.height)
   }
+}
+
+let fogCanvas: HTMLCanvasElement | null = null
+let paintedFog: FogFrame | null = null
+
+/** The same fog image as the main view, scaled to the minimap. Repainted only when a new frame arrived. */
+function drawFog(context: CanvasRenderingContext2D, size: number) {
+  const frame = props.fog
+  if (!frame) return
+  if (frame !== paintedFog) {
+    fogCanvas ??= document.createElement('canvas')
+    fogCanvas.width = frame.columns
+    fogCanvas.height = frame.rows
+    const fogContext = fogCanvas.getContext('2d')!
+    const image = fogContext.createImageData(frame.columns, frame.rows)
+    fillFogImage(frame.cells, image.data)
+    fogContext.putImageData(image, 0, 0)
+    paintedFog = frame
+  }
+  context.imageSmoothingEnabled = true
+  context.drawImage(fogCanvas!, 0, 0, size, size)
 }
 
 function moveCameraTo(event: PointerEvent) {

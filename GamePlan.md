@@ -1,6 +1,6 @@
 # Beyon2Reason — game plan (2D, inspired by Beyond All Reason)
 
-Status: M0 to M6 done; M7 (second tier, nano turrets, fog of war and radar): backend done, UI (fog overlay, radar dots, new icons) in progress. Written 2026-12-03.
+Status: M0 to M7 done. What is left is the "not built" lists of each milestone (reclaim, attack orders, AI levels, leader-aggression and catch-up help, upgrading extractors in place, air and naval layers, per-client fog). Written 2026-12-03.
 
 ## 0. Design pillar: war without reason
 
@@ -93,7 +93,7 @@ Determinism: keep float math but fixed tick and fixed iteration order; add the "
 | M4 | **Playable UI** (DONE 2026-12-04): Game view with box select, move/build/assist/produce, build panel, context menu, resource bar, minimap, order-rejection toasts. The Dominance bar belongs to M5. | You can start, build an economy, make an army and fight an idle Commander; 48 browser tests, 115 unit tests, 266 backend tests pass. |
 | M5 | **Opponent AI** and the endless loop (DONE 2026-12-04): Dominance from held spots and kills with decay, Commander respawn with bounty and penalty, fallback start with a kit, a scripted AI through the public world API, Dominance card, respawn banners and an AI switch in the UI. Leader-draws-aggression and catch-up help are stubs. | Twenty simulated minutes against an idle human run without a rejected order, nobody is ever eliminated, results are identical on 1 and 8 threads; 292 backend, 119 unit and 53 browser tests pass. |
 | M6 | **Scale pass** (DONE 2026-12-04): measured first (tick phase timings, game-scale benchmark). Built what the numbers asked for: cell-order separation pass, sorted copies in the target grid, projectile budget, a `spawnArmies` stress command with UI buttons and a stats overlay. Not built because the numbers say it is not needed: parallel grid build (0.7 ms of 5 ms at 200k), delta/quantized/visible-only snapshots (69 MB/s at 200k, fine), cache-friendly *unit ordering* (unit indices are ids; the cell-order iteration gives the benefit without renumbering). | 200 000 units fighting cost 5.2 ms per tick on 11 cores (20 000: 0.6 ms); a raw client gets 30 snapshots per second with 40 000 units; numbers in the readme; 311 backend, 122 unit and 57 browser tests pass. |
-| M7 | Fog of war, radar, T2 tier, nano turrets, more units. | |
+| M7 | **Second tier, nano turrets, fog of war and radar** (DONE 2026-12-04): 6 new unit types (radar tower, fusion reactor, advanced extractor / plant / constructor, heavy tank), nano turrets that help by themselves, fog of war per team with radar dots (hidden on the server, 2-bit fog frame, veil in the UI), an AI that respects the fog and builds the second tier, a fog switch in the UI. | 359 backend, 133 unit and 63 browser tests pass; the visibility update costs 0.2 ms per tick at 10k units and 1.4 ms at 100k. |
 
 ## 6. Decisions that are yours (my recommendation first)
 

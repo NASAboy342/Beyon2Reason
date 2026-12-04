@@ -142,6 +142,24 @@ describe('SimSocket', () => {
     expect(rejections).toEqual([{ command: 'build', reason: 'queueIsFull' }])
   })
 
+  it('hands a fog frame on, and tells the handler when the game has no fog', () => {
+    const fogs: unknown[] = []
+    const socket = new SimSocket(
+      { onBinary: () => {}, onServerError: () => {}, onStatus: () => {}, onFog: (f) => fogs.push(f) },
+      'ws://test/sim',
+      (url) => new FakeSocket(url) as unknown as WebSocket,
+    )
+    socket.start()
+    const ws = FakeSocket.instances[0]!
+    ws.open()
+    ws.onmessage?.({ data: JSON.stringify({ type: 'fog', viewerTeam: 0, columns: 2, rows: 2, cells: 'Bg==' }) }) // cells 2, 1, 0, 0
+    ws.onmessage?.({ data: JSON.stringify({ type: 'fog', enabled: false }) })
+    ws.onmessage?.({ data: JSON.stringify({ type: 'fog', viewerTeam: 0, columns: 2, rows: 2, cells: '***' }) }) // malformed: ignored
+    expect(fogs).toHaveLength(2)
+    expect(fogs[1]).toBeNull()
+    expect([...((fogs[0] as { cells: Uint8Array }).cells)]).toEqual([2, 1, 0, 0])
+  })
+
   it('works without the optional handlers (the demo view does not use them)', () => {
     const { socket } = setup()
     socket.start()

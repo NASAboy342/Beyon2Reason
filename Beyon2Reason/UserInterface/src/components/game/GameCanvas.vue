@@ -14,7 +14,8 @@ import { cameraUniforms, fitCamera, pan, screenToWorld, worldToScreen, wheelFact
 import { createInterpBuffer, ensureInterpCapacity, type InterpBuffer } from '@/helpers/interpolation'
 import { parseCssColor } from '@/helpers/color'
 import { linkProgram } from '@/helpers/webgl'
-import { metaFraction, metaIsDead, metaIsSite, metaUnitType, UNIT_WORDS } from '@/helpers/snapshot'
+import { metaFraction, metaIsDead, metaIsHidden, metaIsRadarDot, metaIsSite, metaUnitType, UNIT_WORDS } from '@/helpers/snapshot'
+import { fillFogImage, type FogFrame } from '@/helpers/fog'
 import { pickOwnSiteAt, pickUnitAt, unitsInBox } from '@/helpers/selection'
 import type { GameRulesDto, UnitDefinitionDto } from '@/helpers/gameTypes'
 import { useThemeStore } from '@/stores/theme'
@@ -23,6 +24,8 @@ const props = defineProps<{
   feed: SimFeed
   definitions: UnitDefinitionDto[]
   rules: GameRulesDto | null
+  /** What the viewer's team knows of the map; null draws no fog. */
+  fog?: FogFrame | null
   selected: number[]
   placing: UnitDefinitionDto | null
   moveMode: boolean
@@ -47,7 +50,7 @@ const DAMAGE_BARS_MINIMUM_ZOOM = 0.2
 const canvas = ref<HTMLCanvasElement | null>(null)
 const overlay = ref<HTMLCanvasElement | null>(null)
 const themeStore = useThemeStore()
-const readout = ref({ drawn: 0, count: 0, zoom: 1, cx: 0, cy: 0, selectedX: -1, selectedY: -1 })
+const readout = ref({ drawn: 0, count: 0, zoom: 1, cx: 0, cy: 0, selectedX: -1, selectedY: -1, hidden: 0, radarDots: 0 })
 
 const UNIT_VERT = `#version 300 es
 in vec2 aCorner;
@@ -61,17 +64,18 @@ uniform vec3 uColors[4];
 out vec4 vColor;
 out vec2 vCorner;
 void main() {
-  if ((aMeta & 0x80000000u) != 0u) {  // a dead slot: moved outside the screen, nothing is drawn
+  if ((aMeta & 0x80020000u) != 0u) {  // a dead slot (bit 31) or an enemy in the fog (bit 17): moved outside the screen, nothing is drawn
     gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
     vColor = vec4(0.0);
     vCorner = vec2(0.0);
     return;
   }
-  uint type = min((aMeta >> 8) & 0xFFFFu, ${MAXIMUM_TYPES - 1}u);
-  float radiusPx = max(uRadius[type] * uZoomPx, 3.0);
+  uint type = min((aMeta >> 8) & 0xFFu, ${MAXIMUM_TYPES - 1}u);
+  bool isRadarDot = (aMeta & 0x10000u) != 0u;       // an enemy only radar detects: a small anonymous dot
+  float radiusPx = isRadarDot ? 4.0 : max(uRadius[type] * uZoomPx, 3.0);
   vec2 clip = (aPos - uCam.xy) * uCam.zw + aCorner * radiusPx * uPxToClip;
   gl_Position = vec4(clip, 0.0, 1.0);
-  float alpha = (aMeta & 0x40000000u) != 0u ? 0.4 : 1.0;  // a site is drawn faded
+  float alpha = isRadarDot ? 0.7 : ((aMeta & 0x40000000u) != 0u ? 0.4 : 1.0);  // a radar dot and a site are drawn faded
   vColor = vec4(uColors[aMeta & 3u], alpha);
   vCorner = aCorner;
 }`
@@ -122,6 +126,7 @@ const floorColor = new Float32Array(3)
 const clearColor = new Float32Array(3)
 const css = { accent: '#315efb', success: '#18794e', warning: '#956000', danger: '#b42318', text: '#20242b', surface: '#ffffff' }
 
+let fogCanvas: HTMLCanvasElement | null = null
 let selectedSet = new Set<number>()
 let radiusOfType: number[] = []
 let panning = false
@@ -293,11 +298,36 @@ function drawOverlay(now: number) {
   context.setTransform(dpr, 0, 0, dpr, 0, 0)
   context.clearRect(0, 0, viewW, viewH)
 
+  drawFog(context)
   drawMetalSpots(context)
   drawBarsAndRings(context)
   drawOrderMarkers(context, now)
   drawPlacingGhost(context)
   drawSelectionBox(context)
+}
+
+/** The fog is a small image (one pixel per 32-unit cell) scaled over the map, so its edges are soft. It is repainted when a new frame arrives. */
+function paintFogImage(frame: FogFrame | null | undefined) {
+  if (!frame) {
+    fogCanvas = null
+    return
+  }
+  fogCanvas ??= document.createElement('canvas')
+  fogCanvas.width = frame.columns
+  fogCanvas.height = frame.rows
+  const context = fogCanvas.getContext('2d')!
+  const image = context.createImageData(frame.columns, frame.rows)
+  fillFogImage(frame.cells, image.data)
+  context.putImageData(image, 0, 0)
+}
+
+function drawFog(context: CanvasRenderingContext2D) {
+  if (!fogCanvas) return
+  const topLeft = worldToScreen(camera, 0, 0, viewW, viewH)
+  const bottomRight = worldToScreen(camera, mapWidth(), mapHeight(), viewW, viewH)
+  context.imageSmoothingEnabled = true
+  context.imageSmoothingQuality = 'high'
+  context.drawImage(fogCanvas, topLeft.x, topLeft.y, bottomRight.x - topLeft.x, bottomRight.y - topLeft.y)
 }
 
 function drawMetalSpots(context: CanvasRenderingContext2D) {
@@ -327,7 +357,7 @@ function drawBarsAndRings(context: CanvasRenderingContext2D) {
   const showDamageBars = camera.zoom >= DAMAGE_BARS_MINIMUM_ZOOM
   for (let index = 0; index < drawnCount; index++) {
     const meta = u32[index * UNIT_WORDS + 2]!
-    if (metaIsDead(meta)) continue
+    if (metaIsDead(meta) || metaIsHidden(meta) || metaIsRadarDot(meta)) continue
     const selectedNow = selectedSet.has(index)
     const isSite = metaIsSite(meta)
     const fraction = metaFraction(meta)
@@ -418,6 +448,13 @@ function updateReadout(now: number) {
   readoutAt = now
   const first = props.selected[0]
   const hasFirst = first !== undefined && first < drawnCount
+  let hidden = 0
+  let radarDots = 0
+  for (let index = 0; index < drawnCount; index++) {
+    const meta = interp.u32[index * UNIT_WORDS + 2]!
+    if (metaIsHidden(meta)) hidden++
+    else if (metaIsRadarDot(meta)) radarDots++
+  }
   readout.value = {
     drawn: drawnCount,
     count: props.feed.count,
@@ -426,6 +463,8 @@ function updateReadout(now: number) {
     cy: camera.cy,
     selectedX: hasFirst ? interp.f32[first * UNIT_WORDS]! : -1,
     selectedY: hasFirst ? interp.f32[first * UNIT_WORDS + 1]! : -1,
+    hidden,
+    radarDots,
   }
 }
 
@@ -577,6 +616,7 @@ onBeforeUnmount(() => {
 
 watch(() => props.selected, (indices) => (selectedSet = new Set(indices)), { immediate: true })
 watch(() => props.definitions, refreshRadii)
+watch(() => props.fog, paintFogImage, { immediate: true })
 watch(() => props.rules, () => {
   fitted = false
   resize()
@@ -602,6 +642,9 @@ watch(() => themeStore.theme, () => readColors(), { flush: 'post' })
       :data-selected-count="selected.length"
       :data-selected-x="readout.selectedX.toFixed(1)"
       :data-selected-y="readout.selectedY.toFixed(1)"
+      :data-hidden-units="readout.hidden"
+      :data-radar-dots="readout.radarDots"
+      :data-fog="fog ? 'on' : 'off'"
       :data-placing="placing?.identifier ?? ''"
       :data-move-mode="moveMode"
       @pointerdown="onPointerDown"

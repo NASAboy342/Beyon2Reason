@@ -13,6 +13,10 @@ const BY_IDENTIFIER: Record<string, IconName> = {
   raider: 'crosshair',
   assaultTank: 'flame',
   artilleryTank: 'target',
+  radarTower: 'globe',
+  fusionReactor: 'cpu',
+  advancedMetalExtractor: 'coins',
+  heavyTank: 'triangle',
 }
 
 const BY_KIND: Record<UnitDefinitionDto['kind'], IconName> = {

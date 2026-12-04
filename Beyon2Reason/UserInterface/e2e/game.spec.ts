@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { COMMANDER_START, GAME_ROUTE_WITH_AI, openGame, screenOf, selectCommander, viewOf } from './gameHelpers'
+import { COMMANDER_START, GAME_ROUTE_WITH_AI, GAME_ROUTE_WITH_FOG, openGame, screenOf, selectCommander, viewOf } from './gameHelpers'
 import { numberOf } from './helpers'
 
 /** Runs against the REAL app: Vite on 5173 and the C# backend (run-test starts both). Every test opens a new game. */
@@ -395,4 +395,105 @@ test('20 000 units per side (40 002 units): the armies march, meet and fight, an
   // server and the page alike (the same server gave 15 ms in one run and 55 ms in another). The tick budget is asserted where it can be
   // measured fairly: the benchmarks (200 000 units in 5 ms) and StreamRateTests (a raw client gets 30 snapshots per second).
   await expect(page.getByTestId('game-error')).toBeHidden()
+})
+
+// ---- the second tier, fog of war and radar (milestone 7) ----
+
+/** The brightness (0 to 255) of the canvas around a world point, read from a screenshot of the canvas. */
+async function brightnessAt(page: import('@playwright/test').Page, worldX: number, worldY: number): Promise<number> {
+  const canvas = page.getByTestId('game-canvas')
+  const view = await viewOf(canvas)
+  const point = screenOf(view, worldX, worldY)
+  const png = (await canvas.screenshot()).toString('base64')
+  return page.evaluate(
+    async ({ base64, x, y }) => {
+      const bitmap = await createImageBitmap(await (await fetch(`data:image/png;base64,${base64}`)).blob())
+      const drawing = document.createElement('canvas')
+      drawing.width = bitmap.width
+      drawing.height = bitmap.height
+      const context = drawing.getContext('2d')!
+      context.drawImage(bitmap, 0, 0)
+      const data = context.getImageData(Math.max(0, Math.round(x) - 3), Math.max(0, Math.round(y) - 3), 6, 6).data
+      let sum = 0
+      for (let index = 0; index < data.length; index += 4) sum += (data[index]! + data[index + 1]! + data[index + 2]!) / 3
+      return sum / (data.length / 4)
+    },
+    { base64: png, x: point.x - view.left, y: point.y - view.top },
+  )
+}
+
+test('without fog nothing is hidden and the toggle says so', async ({ page }) => {
+  await expect(page.getByTestId('fog-toggle')).toContainText('Off')
+  await expect(page.getByTestId('game-canvas')).toHaveAttribute('data-fog', 'off')
+  await expect(page.getByTestId('game-canvas')).toHaveAttribute('data-hidden-units', '0')
+})
+
+test('with fog the rival Commander is hidden, and the fog is drawn over the map', async ({ page }, testInfo) => {
+  await page.goto(GAME_ROUTE_WITH_FOG)
+  await page.reload() // only the hash changed: reload so that the view starts a new game with the fog
+  const canvas = page.getByTestId('game-canvas')
+  await expect(page.getByTestId('fog-toggle')).toContainText('On')
+  await expect(canvas).toHaveAttribute('data-unit-count', '2', { timeout: 15_000 })
+  await expect(canvas).toHaveAttribute('data-fog', 'on', { timeout: 10_000 }) // the first fog frame
+  await expect(canvas).toHaveAttribute('data-hidden-units', '1', { timeout: 10_000 }) // the rival Commander, far away
+  await expect(canvas).toHaveAttribute('data-radar-dots', '0')
+
+  // Far from every unit the map is dark; right next to your Commander it is not.
+  await expect.poll(() => brightnessAt(page, 3000, 800), { timeout: 8000 }).toBeLessThan(120)
+  expect(await brightnessAt(page, COMMANDER_START.x + 80, COMMANDER_START.y)).toBeGreaterThan(200)
+  await page.screenshot({ path: testInfo.outputPath('game-fog.png') })
+})
+
+test('turning the fog on and off starts a new game each time', async ({ page }) => {
+  const canvas = page.getByTestId('game-canvas')
+  await expect(canvas).toHaveAttribute('data-hidden-units', '0')
+
+  await page.getByTestId('fog-toggle').click()
+
+  await expect(page.getByTestId('fog-toggle')).toContainText('On')
+  await expect(canvas).toHaveAttribute('data-hidden-units', '1', { timeout: 15_000 })
+  await expect(canvas).toHaveAttribute('data-fog', 'on', { timeout: 10_000 })
+
+  await page.getByTestId('fog-toggle').click()
+  await expect(page.getByTestId('fog-toggle')).toContainText('Off')
+  await expect(canvas).toHaveAttribute('data-hidden-units', '0', { timeout: 15_000 })
+  await expect(canvas).toHaveAttribute('data-fog', 'off', { timeout: 10_000 })
+})
+
+test('an enemy that only radar detects arrives as an anonymous dot (the snapshot is rewritten to show it)', async ({ page }) => {
+  // Real radar needs a tower 1500 units from the rival Commander, minutes of play: the snapshot is rewritten on its way instead,
+  // so this tests what the page does with a radar-dot record (bit 16: team 1, type 0, full health).
+  await page.routeWebSocket('**/sim', (ws) => {
+    const server = ws.connectToServer()
+    server.onMessage((message) => {
+      if (typeof message !== 'string') {
+        const bytes = Buffer.from(message)
+        if (bytes.length >= 32 + 24) bytes.writeUInt32LE((1 | (1 << 16) | (63 << 24)) >>> 0, 32 + 12 + 8)
+        ws.send(bytes)
+      } else ws.send(message)
+    })
+    ws.onMessage((message) => server.send(message))
+  })
+  await page.reload()
+
+  await expect(page.getByTestId('game-canvas')).toHaveAttribute('data-radar-dots', '1', { timeout: 15_000 })
+  await expect(page.getByTestId('game-canvas')).toHaveAttribute('data-hidden-units', '0')
+})
+
+test('the Commander can build a radar tower, but not the second-tier factory', async ({ page }) => {
+  await selectCommander(page)
+
+  await expect(page.getByTestId('build-radarTower')).toBeVisible()
+  await expect(page.getByTestId('build-advancedVehiclePlant')).toHaveCount(0)
+})
+
+test('the menu can switch the fog and the opponent too', async ({ page }) => {
+  const spot = screenOf(await viewOf(page.getByTestId('game-canvas')), 2000, 600)
+
+  await page.mouse.click(spot.x, spot.y, { button: 'right' })
+
+  await expect(page.getByTestId('menu-fog')).toBeVisible()
+  await expect(page.getByTestId('menu-opponent')).toBeVisible()
+  await page.getByTestId('menu-fog').click()
+  await expect(page.getByTestId('fog-toggle')).toContainText('On')
 })

@@ -29,7 +29,7 @@ test('simulation in WebKit: no overflow, and WebGL2 renders the units when WebKi
 })
 
 test('game in WebKit: no overflow, and the game runs (selection, build panel) when WebKit offers WebGL2', async ({ page }) => {
-  await page.goto('/#/game?ai=off')
+  await page.goto('/#/game?ai=off&fog=off')
   await expect(page.getByTestId('game-canvas')).toBeVisible()
   expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0)
 

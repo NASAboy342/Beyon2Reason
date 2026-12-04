@@ -91,7 +91,7 @@ const healthColor = (fraction: number) => (fraction > 0.5 ? 'bg-success' : fract
           :title="`Place ${option.name}, then click the map (Esc cancels)`"
           @click="emit('place', option)"
         >
-          <span class="flex items-center gap-1.5 font-semibold"><AppIcon :name="unitIcon(option)" :size="13" /> {{ option.name }}</span>
+          <span class="flex items-center gap-1.5 font-semibold"><AppIcon :name="unitIcon(option)" :size="13" /> {{ option.name }}<span v-if="option.techLevel > 1" class="rounded border border-accent-border bg-accent-soft px-1 text-[9px] font-bold text-accent" title="Second tier">T{{ option.techLevel }}</span></span>
           <span class="flex items-center gap-2 text-[11px] text-muted tabular-nums">
             <span class="inline-flex items-center gap-0.5"><AppIcon name="box" :size="10" />{{ option.metalCost }}</span>
             <span class="inline-flex items-center gap-0.5"><AppIcon name="zap" :size="10" />{{ option.energyCost }}</span>
@@ -108,7 +108,7 @@ const healthColor = (fraction: number) => (fraction > 0.5 ? 'bg-success' : fract
         <li v-for="option in productionOptions" :key="option.identifier" class="flex items-center gap-2">
           <AppIcon :name="unitIcon(option)" :size="13" class="text-text-secondary" />
           <span class="min-w-0 flex-1">
-            <span class="block truncate font-semibold">{{ option.name }}</span>
+            <span class="block truncate font-semibold">{{ option.name }}<span v-if="option.techLevel > 1" class="ml-1.5 rounded border border-accent-border bg-accent-soft px-1 text-[9px] font-bold text-accent" title="Second tier">T{{ option.techLevel }}</span></span>
             <span class="flex items-center gap-2 text-[11px] text-muted tabular-nums">
               <span class="inline-flex items-center gap-0.5"><AppIcon name="box" :size="10" />{{ option.metalCost }}</span>
               <span class="inline-flex items-center gap-0.5"><AppIcon name="zap" :size="10" />{{ option.energyCost }}</span>

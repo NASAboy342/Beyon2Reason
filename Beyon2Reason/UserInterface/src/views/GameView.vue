@@ -29,7 +29,7 @@ let refreshTimer: ReturnType<typeof setInterval> | null = null
 onMounted(async () => {
   window.addEventListener('keydown', onWindowKeydown)
   await game.load()
-  await sim.start('game', { opponentAi: route.query.ai !== 'off' }) // the first live connection tells the server to start a new game (?ai=off: without the AI)
+  await sim.start('game', { opponentAi: route.query.ai !== 'off', fogOfWar: route.query.fog !== 'off' }) // the first live connection tells the server to start a new game (?ai=off: without the AI)
   refreshTimer = setInterval(refreshSelection, 250)
 })
 onBeforeUnmount(() => {
@@ -125,6 +125,8 @@ function menuItems(x: number, y: number, siteIndex: number): MenuItem[] {
     })),
     { id: 'pause', label: sim.paused ? 'Resume' : 'Pause', icon: sim.paused ? 'play' : 'pause', shortcut: 'P', separatorBefore: true, run: () => sim.togglePause() },
     { id: 'fit', label: 'Fit view', icon: 'maximize', shortcut: 'F', run: fit },
+    { id: 'fog', label: sim.fogOfWar ? 'Turn fog of war off (new game)' : 'Turn fog of war on (new game)', icon: 'eye', separatorBefore: true, run: () => sim.startNewGame(sim.opponentAi, !sim.fogOfWar) },
+    { id: 'opponent', label: sim.opponentAi ? 'Make the opponent idle (new game)' : 'Let the AI play the opponent (new game)', icon: 'bot', run: () => sim.startNewGame(!sim.opponentAi, sim.fogOfWar) },
     { id: 'clear', label: 'Clear selection', icon: 'x', shortcut: 'Esc', disabled: !hasSelection.value, run: () => game.clearSelection() },
   ])
 }
@@ -175,10 +177,21 @@ function openMenu(event: MouseEvent, x: number, y: number, siteIndex: number) {
           class="inline-flex items-center gap-2 rounded-lg border border-control-border bg-surface px-3 py-1.5 text-[13px] font-semibold text-text-secondary hover:bg-surface-hover"
           :aria-pressed="sim.opponentAi"
           :title="sim.opponentAi ? 'An AI plays the other side. Click for an idle rival (starts a new game).' : 'The other side is idle. Click to let an AI play it (starts a new game).'"
-          @click="sim.startNewGame(!sim.opponentAi)"
+          @click="sim.startNewGame(!sim.opponentAi, sim.fogOfWar)"
         >
           <AppIcon name="bot" :size="14" />
           Opponent: {{ sim.opponentAi ? 'AI' : 'Idle' }}
+        </button>
+        <button
+          type="button"
+          data-testid="fog-toggle"
+          class="inline-flex items-center gap-2 rounded-lg border border-control-border bg-surface px-3 py-1.5 text-[13px] font-semibold text-text-secondary hover:bg-surface-hover"
+          :aria-pressed="sim.fogOfWar"
+          :title="sim.fogOfWar ? 'Fog of war is on: you only see what your units see (radar shows dots). Click to turn it off (starts a new game).' : 'Fog of war is off: you see everything. Click to turn it on (starts a new game).'"
+          @click="sim.startNewGame(sim.opponentAi, !sim.fogOfWar)"
+        >
+          <AppIcon name="eye" :size="14" />
+          Fog: {{ sim.fogOfWar ? 'On' : 'Off' }}
         </button>
         <button
           type="button"
@@ -245,6 +258,7 @@ function openMenu(event: MouseEvent, x: number, y: number, siteIndex: number) {
           :feed="sim.feed"
           :definitions="game.definitions"
           :rules="game.rules"
+          :fog="sim.fog"
           :selected="game.selection.indices"
           :placing="game.placing"
           :move-mode="game.moveMode"
@@ -259,7 +273,7 @@ function openMenu(event: MouseEvent, x: number, y: number, siteIndex: number) {
         />
 
         <div class="absolute bottom-3 right-3">
-          <MiniMap :feed="sim.feed" :rules="game.rules" :get-view="() => canvas?.getView() ?? null" @move-camera="centerCamera" />
+          <MiniMap :feed="sim.feed" :rules="game.rules" :fog="sim.fog" :get-view="() => canvas?.getView() ?? null" @move-camera="centerCamera" />
         </div>
 
         <div class="pointer-events-none absolute left-1/2 top-14 flex -translate-x-1/2 flex-col items-center gap-1.5">
