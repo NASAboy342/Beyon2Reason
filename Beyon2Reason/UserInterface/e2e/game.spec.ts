@@ -193,7 +193,7 @@ test('the metal spots and units are really drawn on the canvases', async ({ page
     }
     return count
   }, png)
-  expect(coloured).toBeGreaterThan(150)
+  expect(coloured).toBeGreaterThan(60) // the ground is a muted olive texture: what is strongly coloured is the units and the golden ore of the metal spots
 })
 
 test('leaving the game: the simulation view shows the wandering units again', async ({ page }) => {
@@ -439,8 +439,9 @@ test('with fog the rival Commander is hidden, and the fog is drawn over the map'
   await expect(canvas).toHaveAttribute('data-radar-dots', '0')
 
   // Far from every unit the map is dark; right next to your Commander it is not.
-  await expect.poll(() => brightnessAt(page, 3000, 800), { timeout: 8000 }).toBeLessThan(120)
-  expect(await brightnessAt(page, COMMANDER_START.x + 80, COMMANDER_START.y)).toBeGreaterThan(200)
+  await expect.poll(() => brightnessAt(page, 3000, 800), { timeout: 8000 }).toBeLessThan(60)
+  // (the ground is a textured olive green now, not white: compare with the fogged part instead of a fixed brightness)
+  expect(await brightnessAt(page, COMMANDER_START.x + 80, COMMANDER_START.y)).toBeGreaterThan((await brightnessAt(page, 3000, 800)) + 30)
   await page.screenshot({ path: testInfo.outputPath('game-fog.png') })
 })
 

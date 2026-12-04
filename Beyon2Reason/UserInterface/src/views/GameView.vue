@@ -95,6 +95,8 @@ function escape() {
 function menuItems(x: number, y: number, siteIndex: number): MenuItem[] {
   return tidy([
     { id: 'move', label: 'Move here', icon: 'move', shortcut: 'M', disabled: !hasSelection.value, run: () => moveTo(x, y) },
+    { id: 'line', label: 'Line formation here', icon: 'minus', disabled: !hasSelection.value, run: () => canvas.value?.arrangeSelected('line', x, y) },
+    { id: 'circle', label: 'Circle formation here', icon: 'ring', disabled: !hasSelection.value, run: () => canvas.value?.arrangeSelected('circle', x, y) },
     siteIndex >= 0 && {
       id: 'assist',
       label: 'Assist construction',
@@ -245,6 +247,7 @@ function openMenu(event: MouseEvent, x: number, y: number, siteIndex: number) {
           :placing="game.placing"
           :move-mode="game.moveMode"
           :can-move="hasSelection"
+          :factory-report="game.factoryReport"
           @place="game.startPlacing($event)"
           @produce="game.produce"
           @start-move-mode="game.startMoveMode()"
@@ -263,9 +266,12 @@ function openMenu(event: MouseEvent, x: number, y: number, siteIndex: number) {
           :placing="game.placing"
           :move-mode="game.moveMode"
           :team="LOCAL_TEAM"
+          :effects="sim.effects"
+          :tick-rate-hz="sim.tickRateHz"
           @select="selectFromCanvas"
           @place="placeAt"
           @move-to="moveTo"
+          @formation="game.moveSelectedInFormation"
           @context="openMenu"
           @start-move-mode="game.startMoveMode()"
           @toggle-pause="sim.togglePause()"
@@ -318,7 +324,7 @@ function openMenu(event: MouseEvent, x: number, y: number, siteIndex: number) {
 
         <p class="pointer-events-none absolute bottom-3 left-3 m-0 hidden items-center gap-2 rounded-md bg-surface/80 px-2.5 py-1 text-[11px] text-muted xl:flex" data-testid="game-hints">
           <AppIcon name="info" :size="12" />
-          Drag: select · M: move · W A S D: pan · Wheel: zoom · Right-click: menu · Esc: cancel
+          Drag: select · M: move · Right-drag: draw a formation · W A S D: pan · Wheel: zoom · Right-click: menu · Esc: cancel
         </p>
       </div>
     </div>

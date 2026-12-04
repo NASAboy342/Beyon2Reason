@@ -8,6 +8,13 @@ export const moveCommand = (unitIndices: number[], destinationX: number, destina
   destinationY,
 })
 
+/** Walk into a drawn formation: one place (x, y) for every unit, the server pairs them up (see SimulationWorld.IssueFormationOrder). */
+export const moveFormationCommand = (unitIndices: number[], places: { x: number; y: number }[]): SimCommand => ({
+  type: 'moveFormation',
+  unitIndices,
+  formationPoints: places.flatMap((place) => [Math.round(place.x * 10) / 10, Math.round(place.y * 10) / 10]),
+})
+
 export const buildCommand = (unitIndices: number[], unitTypeIdentifier: string, destinationX: number, destinationY: number): SimCommand => ({
   type: 'build',
   unitIndices,

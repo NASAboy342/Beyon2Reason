@@ -7,8 +7,9 @@ import AppIcon from '@/components/icons/AppIcon.vue'
 import type { SelectionLine } from '@/helpers/buildMenu'
 import type { UnitDefinitionDto } from '@/helpers/gameTypes'
 import { unitIcon } from '@/helpers/unitIcons'
+import { formatEta, formatProgress, queuedUnitCount, type FactoryReport } from '@/helpers/production'
 
-defineProps<{
+const props = defineProps<{
   summary: SelectionLine[]
   definitions: UnitDefinitionDto[]
   buildOptions: UnitDefinitionDto[]
@@ -16,6 +17,8 @@ defineProps<{
   placing: UnitDefinitionDto | null
   moveMode: boolean
   canMove: boolean
+  /** What the selected factory is making now (null: it is idle or there is no report yet). */
+  factoryReport?: FactoryReport | null
 }>()
 const emit = defineEmits<{
   place: [definition: UnitDefinitionDto]
@@ -23,6 +26,8 @@ const emit = defineEmits<{
   startMoveMode: []
   clear: []
 }>()
+
+const definitionOf = (identifier: string | null) => (identifier ? props.definitions.find((definition) => definition.identifier === identifier) : undefined)
 
 const healthColor = (fraction: number) => (fraction > 0.5 ? 'bg-success' : fraction > 0.25 ? 'bg-warning' : 'bg-danger')
 </script>
@@ -104,6 +109,50 @@ const healthColor = (fraction: number) => (fraction > 0.5 ? 'bg-success' : fract
       <h3 class="m-0 mt-1 flex items-center gap-2 text-[11px] font-bold uppercase tracking-wide text-muted">
         <AppIcon name="factory" :size="12" /> Produce
       </h3>
+      <div
+        class="flex flex-col gap-1.5 rounded-md border border-border bg-surface-muted px-2.5 py-2"
+        data-testid="factory-status"
+        :data-state="factoryReport ? (factoryReport.isWaitingForResources ? 'waiting' : 'working') : 'idle'"
+      >
+        <template v-if="factoryReport && definitionOf(factoryReport.currentUnitTypeIdentifier)">
+          <div class="flex items-center gap-2">
+            <AppIcon :name="unitIcon(definitionOf(factoryReport.currentUnitTypeIdentifier)!)" :size="15" class="text-accent" />
+            <span class="min-w-0 flex-1 truncate font-semibold" data-testid="factory-current">{{ definitionOf(factoryReport.currentUnitTypeIdentifier)!.name }}</span>
+            <span class="inline-flex items-center gap-1 text-[11px] text-muted tabular-nums" data-testid="factory-eta"><AppIcon name="clock" :size="11" />{{ formatEta(factoryReport.secondsLeft) }}</span>
+          </div>
+          <div
+            class="h-2 overflow-hidden rounded-full bg-surface"
+            role="progressbar"
+            aria-label="Production progress"
+            aria-valuemin="0"
+            aria-valuemax="100"
+            :aria-valuenow="Math.floor(factoryReport.progress * 100)"
+            data-testid="factory-progress"
+          >
+            <span class="block h-full rounded-full transition-[width] duration-300" :class="factoryReport.isWaitingForResources ? 'bg-warning' : 'bg-accent'" :style="{ width: `${factoryReport.progress * 100}%` }" />
+          </div>
+          <div class="flex items-center gap-2 text-[11px] text-muted">
+            <span class="tabular-nums" data-testid="factory-percent">{{ formatProgress(factoryReport.progress) }}</span>
+            <span v-if="factoryReport.isWaitingForResources" class="inline-flex items-center gap-1 font-semibold text-warning" data-testid="factory-waiting"><AppIcon name="alert" :size="11" />Waiting for metal or energy</span>
+            <span class="ml-auto inline-flex items-center gap-1 tabular-nums" data-testid="factory-queued"><AppIcon name="layers" :size="11" />{{ queuedUnitCount(factoryReport) }} queued</span>
+          </div>
+          <ul class="m-0 flex list-none flex-wrap gap-1 p-0" data-testid="factory-queue">
+            <li
+              v-for="(run, position) in factoryReport.queue"
+              :key="position"
+              class="inline-flex items-center gap-1 rounded border border-control-border bg-surface px-1.5 py-0.5 text-[11px] tabular-nums"
+              :class="position === 0 ? 'border-accent-border text-accent' : 'text-text-secondary'"
+            >
+              <AppIcon v-if="definitionOf(run.unitTypeIdentifier)" :name="unitIcon(definitionOf(run.unitTypeIdentifier)!)" :size="11" />
+              {{ run.count }} × {{ definitionOf(run.unitTypeIdentifier)?.name ?? run.unitTypeIdentifier }}
+            </li>
+          </ul>
+        </template>
+        <p v-else class="m-0 flex items-center gap-2 text-muted" data-testid="factory-idle">
+          <AppIcon name="info" :size="13" />
+          Idle: nothing is queued.
+        </p>
+      </div>
       <ul class="m-0 flex list-none flex-col gap-1 p-0" data-testid="production-options">
         <li v-for="option in productionOptions" :key="option.identifier" class="flex items-center gap-2">
           <AppIcon :name="unitIcon(option)" :size="13" class="text-text-secondary" />

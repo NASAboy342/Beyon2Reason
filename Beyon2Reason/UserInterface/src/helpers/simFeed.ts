@@ -1,6 +1,7 @@
 import { blendAlpha, canBlend, interpolateUnits, type InterpBuffer } from './interpolation'
 import { parseSnapshot, type ParsedSnapshot, type SnapshotHeader } from './snapshot'
 import { StatsTracker } from './simStats'
+import { createUnitMotion, ensureMotionCapacity, turnShownHeadings, updateUnitMotion, type UnitMotion } from './animation'
 
 /**
  * Where snapshots land and where the renderer takes its frames from. Plain class on purpose (not reactive): it is touched
@@ -12,6 +13,8 @@ export class SimFeed {
   cur: ParsedSnapshot | null = null
   /** performance.now() when `cur` arrived. */
   curArrival = 0
+  /** Heading and speed of every unit, for the sprites (updated with every snapshot). */
+  motion: UnitMotion = createUnitMotion(256)
 
   get header(): SnapshotHeader | null {
     return this.cur?.header ?? null
@@ -28,6 +31,8 @@ export class SimFeed {
     this.prev = canBlend(this.cur?.header ?? null, next.header) ? this.cur : null
     this.cur = next
     this.curArrival = nowMs
+    this.motion = ensureMotionCapacity(this.motion, next.units.count)
+    updateUnitMotion(this.prev?.units ?? null, next.units, this.motion)
     this.stats.recordSnapshot(nowMs, buffer.byteLength, next.header.lastTickMicros)
   }
 
@@ -39,8 +44,14 @@ export class SimFeed {
     return interpolateUnits(this.prev?.units ?? null, cur.units, alpha, out)
   }
 
+  /** Every frame: the headings the sprites show turn toward the real ones. */
+  turnHeadings(seconds: number): void {
+    turnShownHeadings(this.motion, this.count, seconds)
+  }
+
   clear(): void {
     this.prev = null
     this.cur = null
+    this.motion = createUnitMotion(256)
   }
 }

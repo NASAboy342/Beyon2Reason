@@ -1,6 +1,6 @@
 # Beyon2Reason — game plan (2D, inspired by Beyond All Reason)
 
-Status: M0 to M7 done. What is left is the "not built" lists of each milestone (reclaim, attack orders, AI levels, leader-aggression and catch-up help, upgrading extractors in place, air and naval layers, per-client fog). Written 2026-12-03.
+Status: M0 to M7 done. What is left is the "not built" lists of each milestone (reclaim, attack orders, AI levels, leader-aggression and catch-up help, upgrading extractors in place, air and naval layers, per-client fog). Written 2026-12-03. After M7: a look-and-feel pass (factory status, painted textures for everything, animation, visible shots and explosions, drawn formations) is done; see the two PROJECT_README feature logs.
 
 ## 0. Design pillar: war without reason
 

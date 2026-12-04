@@ -33,6 +33,7 @@ export const ICONS = {
   download: [path('M12 3v12'), path('m7 10 5 5 5-5'), path('M4 21h16')],
   trash: [path('M3 6h18'), path('M8 6V4h8v2'), path('M6 6l1 14h10l1-14'), line(10, 11, 10, 17), line(14, 11, 14, 17)],
   target: [circle(12, 12, 10), circle(12, 12, 6), circle(12, 12, 2)],
+  ring: [circle(12, 12, 9), circle(12, 12, 4)],
   layers: [path('m12 2 10 5-10 5L2 7z'), path('m2 17 10 5 10-5'), path('m2 12 10 5 10-5')],
   calendar: [rect(3, 4, 18, 18, 2), line(16, 2, 16, 6), line(8, 2, 8, 6), line(3, 10, 21, 10)],
   // feedback

@@ -2,6 +2,7 @@ import { backoffMs, buildSimUrl } from '@/helpers/simUrl'
 import { parseEconomyFrame, type EconomyFrame } from '@/helpers/economy'
 import { parseOrderRejected, type OrderRejected } from '@/helpers/rejections'
 import { parseFogFrame, type FogFrame } from '@/helpers/fog'
+import { parseProductionFrame, type ProductionFrame } from '@/helpers/production'
 
 export type SocketStatus = 'connecting' | 'live' | 'reconnecting' | 'closed'
 
@@ -14,6 +15,7 @@ export type SimCommand =
   | { type: 'startGame'; opponentAi?: boolean; fogOfWar?: boolean }
   | { type: 'stopGame' }
   | { type: 'move'; unitIndices?: number[]; destinationX: number; destinationY: number }
+  | { type: 'moveFormation'; unitIndices: number[]; formationPoints: number[] }
   | { type: 'build'; unitIndices?: number[]; unitTypeIdentifier: string; destinationX: number; destinationY: number }
   | { type: 'assist'; unitIndices?: number[]; targetUnitIndex: number }
   | { type: 'produce'; factoryIndex: number; unitTypeIdentifier: string; count: number }
@@ -30,6 +32,8 @@ export interface SimSocketHandlers {
   onOrderRejected?: (rejection: OrderRejected) => void
   /** What the viewer's team knows of the map (once a second, in a game with fog of war). */
   onFog?: (frame: FogFrame | null) => void
+  /** What your factories are making (about 4 per second in a game). */
+  onProduction?: (frame: ProductionFrame) => void
 }
 
 /**
@@ -101,6 +105,9 @@ export class SimSocket {
             const fog = parseFogFrame(frame)
             if (fog) this.handlers.onFog?.(fog)
             else if ((frame as { enabled?: unknown }).enabled === false) this.handlers.onFog?.(null)
+          } else if (frame.type === 'production') {
+            const production = parseProductionFrame(frame)
+            if (production) this.handlers.onProduction?.(production)
           } else if (frame.type === 'orderRejected') {
             const rejection = parseOrderRejected(frame)
             if (rejection) this.handlers.onOrderRejected?.(rejection)

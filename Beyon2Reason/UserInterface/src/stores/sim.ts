@@ -3,6 +3,9 @@ import { defineStore } from 'pinia'
 import { simApi, type SimInfo } from '@/services/simApi'
 import { SimSocket, type SocketStatus } from '@/services/simSocket'
 import { SimFeed } from '@/helpers/simFeed'
+import { EffectsEngine } from '@/helpers/effectsEngine'
+import { binaryFrameKind, parseEffectsFrame } from '@/helpers/effects'
+import type { ProductionFrame } from '@/helpers/production'
 import { SnapshotError, SNAPSHOT_VERSION, isPaused } from '@/helpers/snapshot'
 import type { EconomyFrame } from '@/helpers/economy'
 import type { FogFrame } from '@/helpers/fog'
@@ -22,6 +25,8 @@ const READOUT_INTERVAL_MS = 250
  */
 export const useSimStore = defineStore('sim', () => {
   const feed = markRaw(new SimFeed())
+  /** Shots, impacts, explosions and build beams: decoration drawn by the canvas, not reactive. */
+  const effects = markRaw(new EffectsEngine())
   const info = ref<SimInfo | null>(null)
   const status = ref<SimStatus>('connecting')
   const error = ref<string | null>(null)
@@ -32,6 +37,8 @@ export const useSimStore = defineStore('sim', () => {
   const fogOfWar = ref(true)
   const fog = shallowRef<FogFrame | null>(null)
   const economy = shallowRef<EconomyFrame | null>(null)
+  /** What the factories of your team are making. */
+  const production = shallowRef<ProductionFrame | null>(null)
   /** The last order the world dropped, in words; `at` changes with every one so a repeated message still shows again. */
   const rejection = shallowRef<{ text: string; at: number } | null>(null)
 
@@ -94,6 +101,8 @@ export const useSimStore = defineStore('sim', () => {
     fog.value = null
     modeCommandSent = false
     economy.value = null
+    production.value = null
+    effects.clear()
     rejection.value = null
     error.value = null
     try {
@@ -111,6 +120,11 @@ export const useSimStore = defineStore('sim', () => {
 
     socket = new SimSocket({
       onBinary: (buffer) => {
+        if (binaryFrameKind(buffer) === 'effects') {
+          const frame = parseEffectsFrame(buffer)
+          if (frame) effects.push(frame, performance.now())
+          return
+        }
         try {
           feed.push(buffer, performance.now())
         } catch (e) {
@@ -126,6 +140,7 @@ export const useSimStore = defineStore('sim', () => {
       },
       onEconomy: (frame) => (economy.value = frame),
       onFog: (frame) => (fog.value = frame),
+      onProduction: (frame) => (production.value = frame),
       onOrderRejected: (rejected) => (rejection.value = { text: rejectionText(rejected), at: performance.now() }),
     })
     socket.start()
@@ -138,8 +153,10 @@ export const useSimStore = defineStore('sim', () => {
     socket?.stop()
     socket = null
     economy.value = null
+    production.value = null
     fog.value = null
     feed.clear()
+    effects.clear()
   }
 
   function send(command: Parameters<SimSocket['send']>[0]): boolean {
@@ -164,7 +181,7 @@ export const useSimStore = defineStore('sim', () => {
   const setError = (message: string) => (error.value = message)
 
   return {
-    feed, info, status, error, mode, opponentAi, fogOfWar, fog, economy, rejection,
+    feed, effects, info, status, error, mode, opponentAi, fogOfWar, fog, economy, production, rejection,
     count, paused, tick, tickRateHz, serverTickMs, budgetPct, snapshotsPerSec, mbPerSec, fps, worldWidth, worldHeight,
     start, stop, send, startNewGame, setCount, pause, resume, togglePause, reset, clearError, setError,
   }

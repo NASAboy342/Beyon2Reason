@@ -5,7 +5,9 @@ import { useSimStore } from '@/stores/sim'
 import { LOCAL_TEAM, type GameRulesDto, type UnitDefinitionDto } from '@/helpers/gameTypes'
 import { EMPTY_SELECTION, makeSelection, pruneSelection, type Selection, type UnitBuffer } from '@/helpers/selection'
 import { firstFactoryIndex, productionOptionsOf, structuresBuildableBy, summarizeSelection, type SelectionLine } from '@/helpers/buildMenu'
-import { assistCommand, buildCommand, moveCommand, produceCommand, spawnArmiesCommand } from '@/helpers/orders'
+import { assistCommand, buildCommand, moveCommand, moveFormationCommand, produceCommand, spawnArmiesCommand } from '@/helpers/orders'
+import type { Point } from '@/helpers/formation'
+import { reportOfFactory } from '@/helpers/production'
 import { teamEconomy } from '@/helpers/economy'
 
 const TOAST_MILLISECONDS = 4000
@@ -37,6 +39,8 @@ export const useGameStore = defineStore('game', () => {
     const position = selection.value.indices.indexOf(factoryIndex.value)
     return position < 0 ? [] : productionOptionsOf(selection.value.types[position]!, definitions.value)
   })
+  /** What the selected factory is making (null when it is idle or nothing is selected). */
+  const factoryReport = computed(() => reportOfFactory(sim.production, factoryIndex.value))
   const myEconomy = computed(() => teamEconomy(sim.economy, LOCAL_TEAM))
   const rivalEconomy = computed(() => sim.economy?.teams.find((entry) => entry.team !== LOCAL_TEAM) ?? null)
 
@@ -103,6 +107,13 @@ export const useGameStore = defineStore('game', () => {
     return sim.send(moveCommand(selection.value.indices, x, y))
   }
 
+  /** The units walk into a drawn formation: `places` holds one place for every selected unit that can move. */
+  function moveSelectedInFormation(places: Point[]): boolean {
+    if (selection.value.indices.length === 0 || places.length === 0) return false
+    moveMode.value = false
+    return sim.send(moveFormationCommand(selection.value.indices, places))
+  }
+
   function buildAt(definition: UnitDefinitionDto, x: number, y: number): boolean {
     if (selection.value.indices.length === 0) return false
     placing.value = null
@@ -127,7 +138,7 @@ export const useGameStore = defineStore('game', () => {
 
   return {
     definitions, rules, loadError, selection, summary, placing, moveMode, toast,
-    radiusOfType, buildOptions, factoryIndex, productionOptions, myEconomy, rivalEconomy,
-    load, showToast, cancelModes, clearSelection, select, refresh, startPlacing, startMoveMode, moveSelectedTo, buildAt, assist, produce, spawnArmies,
+    radiusOfType, buildOptions, factoryIndex, productionOptions, myEconomy, rivalEconomy, factoryReport,
+    load, showToast, cancelModes, clearSelection, select, refresh, startPlacing, startMoveMode, moveSelectedTo, moveSelectedInFormation, buildAt, assist, produce, spawnArmies,
   }
 })
