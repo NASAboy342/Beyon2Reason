@@ -134,7 +134,7 @@ describe('SimSocket', () => {
     socket.start()
     const ws = FakeSocket.instances[0]!
     ws.open()
-    const team = { team: 0, metal: 1, energy: 2, metalStorage: 3, energyStorage: 4, metalIncomePerSecond: 5, energyIncomePerSecond: 6, energyUpkeepPerSecond: 7, kills: 8 }
+    const team = { team: 0, metal: 1, energy: 2, metalStorage: 3, energyStorage: 4, metalIncomePerSecond: 5, energyIncomePerSecond: 6, energyUpkeepPerSecond: 7, kills: 8, dominance: 9, respawnSecondsLeft: 10, metalSpotsHeld: 11 }
     ws.onmessage?.({ data: JSON.stringify({ type: 'economy', tick: 8, teams: [team] }) })
     ws.onmessage?.({ data: JSON.stringify({ type: 'orderRejected', command: 'build', reason: 'queueIsFull' }) })
     ws.onmessage?.({ data: JSON.stringify({ type: 'economy', tick: 'bad', teams: [] }) }) // malformed: ignored

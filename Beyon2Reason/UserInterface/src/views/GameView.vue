@@ -12,11 +12,14 @@ import MiniMap from '@/components/game/MiniMap.vue'
 import { LOCAL_TEAM } from '@/helpers/gameTypes'
 import { combineSelection } from '@/helpers/selection'
 import { unitIcon } from '@/helpers/unitIcons'
+import { useRoute } from 'vue-router'
+import { formatSeconds } from '@/helpers/economy'
 import { useGameStore } from '@/stores/game'
 import { useSimStore, type SimStatus } from '@/stores/sim'
 
 const sim = useSimStore()
 const game = useGameStore()
+const route = useRoute()
 const menu = useContextMenu()
 const canvas = ref<InstanceType<typeof GameCanvas> | null>(null)
 let refreshTimer: ReturnType<typeof setInterval> | null = null
@@ -24,7 +27,7 @@ let refreshTimer: ReturnType<typeof setInterval> | null = null
 onMounted(async () => {
   window.addEventListener('keydown', onWindowKeydown)
   await game.load()
-  await sim.start('game') // the first live connection tells the server to start a new game
+  await sim.start('game', { opponentAi: route.query.ai !== 'off' }) // the first live connection tells the server to start a new game (?ai=off: without the AI)
   refreshTimer = setInterval(refreshSelection, 250)
 })
 onBeforeUnmount(() => {
@@ -51,6 +54,8 @@ const STATUS: Record<SimStatus, { icon: IconName; label: string; classes: string
 }
 const statusMeta = computed(() => STATUS[sim.status])
 const hasSelection = computed(() => game.selection.indices.length > 0)
+const myRespawn = computed(() => game.myEconomy?.respawnSecondsLeft ?? 0)
+const rivalRespawn = computed(() => game.rivalEconomy?.respawnSecondsLeft ?? 0)
 
 // ---- one function per action: the panel button, the key and the context-menu item all call the same thing ----
 const fit = () => canvas.value?.fit()
@@ -143,6 +148,17 @@ function openMenu(event: MouseEvent, x: number, y: number, siteIndex: number) {
         </button>
         <button
           type="button"
+          data-testid="opponent-toggle"
+          class="inline-flex items-center gap-2 rounded-lg border border-control-border bg-surface px-3 py-1.5 text-[13px] font-semibold text-text-secondary hover:bg-surface-hover"
+          :aria-pressed="sim.opponentAi"
+          :title="sim.opponentAi ? 'An AI plays the other side. Click for an idle rival (starts a new game).' : 'The other side is idle. Click to let an AI play it (starts a new game).'"
+          @click="sim.startNewGame(!sim.opponentAi)"
+        >
+          <AppIcon name="bot" :size="14" />
+          Opponent: {{ sim.opponentAi ? 'AI' : 'Idle' }}
+        </button>
+        <button
+          type="button"
           data-testid="game-restart"
           class="inline-flex items-center gap-2 rounded-lg border border-control-border bg-surface px-3 py-1.5 text-[13px] font-semibold text-text-secondary hover:bg-surface-hover"
           title="Start a new game"
@@ -164,7 +180,7 @@ function openMenu(event: MouseEvent, x: number, y: number, siteIndex: number) {
       </div>
     </div>
 
-    <ResourceBar :economy="game.myEconomy" />
+    <ResourceBar :economy="game.myEconomy" :rival="game.rivalEconomy" />
 
     <p v-if="sim.error || game.loadError" class="m-0 flex items-center gap-2 rounded-lg border border-danger-border bg-danger-bg px-3 py-2 text-[13px] text-danger" role="alert" data-testid="game-error">
       <AppIcon name="alert" :size="14" />
@@ -221,6 +237,17 @@ function openMenu(event: MouseEvent, x: number, y: number, siteIndex: number) {
 
         <div class="absolute bottom-3 right-3">
           <MiniMap :feed="sim.feed" :rules="game.rules" :get-view="() => canvas?.getView() ?? null" @move-camera="centerCamera" />
+        </div>
+
+        <div class="pointer-events-none absolute left-1/2 top-14 flex -translate-x-1/2 flex-col items-center gap-1.5">
+          <p v-if="myRespawn > 0" class="m-0 flex items-center gap-2 rounded-lg border border-danger-border bg-danger-bg px-3 py-2 text-[13px] font-semibold text-danger shadow-card" role="status" data-testid="respawn-banner">
+            <AppIcon name="alert" :size="14" />
+            Your Commander fell: it returns in {{ formatSeconds(myRespawn) }}
+          </p>
+          <p v-if="rivalRespawn > 0" class="m-0 flex items-center gap-2 rounded-lg border border-success-border bg-success-bg px-3 py-1.5 text-[12px] font-semibold text-success shadow-card" role="status" data-testid="rival-respawn-banner">
+            <AppIcon name="target" :size="13" />
+            The rival Commander fell: it returns in {{ formatSeconds(rivalRespawn) }}
+          </p>
         </div>
 
         <p

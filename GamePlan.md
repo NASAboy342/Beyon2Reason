@@ -1,6 +1,6 @@
 # Beyon2Reason — game plan (2D, inspired by Beyond All Reason)
 
-Status: M0 to M4 done; M5 (opponent AI and the endless loop): backend done, UI (Dominance, respawn countdown, AI switch) in progress. Written 2026-12-03.
+Status: M0 to M5 done (a playable endless war against an AI); M6 (scale pass) next. Written 2026-12-03.
 
 ## 0. Design pillar: war without reason
 
@@ -91,7 +91,7 @@ Determinism: keep float math but fixed tick and fixed iteration order; add the "
 | M2 | **Economy + construction** (DONE 2026-12-04): per-team metal/energy with storage, extractors on metal spots, solar/wind, converter, commander and constructors build (builders walk to the site, assist), nano turret assists, factories produce queued units, stall behaviour, `StartGame`. Readout for the UI, rejection feedback and buildings as obstacles are stubs. | Scripted tests give exact stocks after N ticks; metal and energy stalls verified; 211 tests pass. |
 | M3 | **Combat** (DONE 2026-12-04): target acquisition, weapons, homing projectiles, splash, death with economy cleanup, slot reuse with generations, wrecks. Reclaim, attack orders and the Commander rules are stubs. | Two 5k armies fight; kill counts and state identical on 1 and 8 threads and on every run; a fight tick is 0.7 ms at 10k and 3.0 ms at 100k units. |
 | M4 | **Playable UI** (DONE 2026-12-04): Game view with box select, move/build/assist/produce, build panel, context menu, resource bar, minimap, order-rejection toasts. The Dominance bar belongs to M5. | You can start, build an economy, make an army and fight an idle Commander; 48 browser tests, 115 unit tests, 266 backend tests pass. |
-| M5 | **Opponent AI** and the endless loop (Commander respawn, bounty, Dominance score, fallback start). | You can play for an hour against the AI with no end state; Dominance swings back and forth. |
+| M5 | **Opponent AI** and the endless loop (DONE 2026-12-04): Dominance from held spots and kills with decay, Commander respawn with bounty and penalty, fallback start with a kit, a scripted AI through the public world API, Dominance card, respawn banners and an AI switch in the UI. Leader-draws-aggression and catch-up help are stubs. | Twenty simulated minutes against an idle human run without a rejected order, nobody is ever eliminated, results are identical on 1 and 8 threads; 292 backend, 119 unit and 53 browser tests pass. |
 | M6 | **Scale pass**: delta/visible snapshots, parallel grid build, cache-friendly unit ordering, projectile budget. | 20k+ units in a fight at 30 Hz on your machine; numbers in the readme. |
 | M7 | Fog of war, radar, T2 tier, nano turrets, more units. | |
 

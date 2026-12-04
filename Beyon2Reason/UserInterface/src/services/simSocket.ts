@@ -10,7 +10,7 @@ export type SimCommand =
   | { type: 'pause' }
   | { type: 'resume' }
   | { type: 'reset' }
-  | { type: 'startGame' }
+  | { type: 'startGame'; opponentAi?: boolean }
   | { type: 'stopGame' }
   | { type: 'move'; unitIndices?: number[]; destinationX: number; destinationY: number }
   | { type: 'build'; unitIndices?: number[]; unitTypeIdentifier: string; destinationX: number; destinationY: number }

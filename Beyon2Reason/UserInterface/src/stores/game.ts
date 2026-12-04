@@ -38,7 +38,7 @@ export const useGameStore = defineStore('game', () => {
     return position < 0 ? [] : productionOptionsOf(selection.value.types[position]!, definitions.value)
   })
   const myEconomy = computed(() => teamEconomy(sim.economy, LOCAL_TEAM))
-  const enemyEconomy = computed(() => sim.economy?.teams.find((entry) => entry.team !== LOCAL_TEAM) ?? null)
+  const rivalEconomy = computed(() => sim.economy?.teams.find((entry) => entry.team !== LOCAL_TEAM) ?? null)
 
   async function load() {
     loadError.value = null
@@ -124,7 +124,7 @@ export const useGameStore = defineStore('game', () => {
 
   return {
     definitions, rules, loadError, selection, summary, placing, moveMode, toast,
-    radiusOfType, buildOptions, factoryIndex, productionOptions, myEconomy, enemyEconomy,
+    radiusOfType, buildOptions, factoryIndex, productionOptions, myEconomy, rivalEconomy,
     load, showToast, cancelModes, clearSelection, select, refresh, startPlacing, startMoveMode, moveSelectedTo, buildAt, assist, produce,
   }
 })

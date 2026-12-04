@@ -25,6 +25,8 @@ export const useSimStore = defineStore('sim', () => {
   const status = ref<SimStatus>('connecting')
   const error = ref<string | null>(null)
   const mode = ref<SimMode>('demo')
+  /** Whether an AI plays the other team in the game (the server keeps the setting for "New game"). */
+  const opponentAi = ref(true)
   const economy = shallowRef<EconomyFrame | null>(null)
   /** The last order the world dropped, in words; `at` changes with every one so a repeated message still shows again. */
   const rejection = shallowRef<{ text: string; at: number } | null>(null)
@@ -77,12 +79,13 @@ export const useSimStore = defineStore('sim', () => {
   /** The first time the socket is live the server is told which world to run: the game (new game) or the demo (ends a running game). */
   function sendModeCommand() {
     if (modeCommandSent) return
-    modeCommandSent = socket?.send({ type: mode.value === 'game' ? 'startGame' : 'stopGame' }) ?? false
+    modeCommandSent = socket?.send(mode.value === 'game' ? { type: 'startGame', opponentAi: opponentAi.value } : { type: 'stopGame' }) ?? false
   }
 
-  async function start(requestedMode: SimMode = 'demo') {
+  async function start(requestedMode: SimMode = 'demo', options: { opponentAi?: boolean } = {}) {
     if (socket) return
     mode.value = requestedMode
+    if (options.opponentAi !== undefined) opponentAi.value = options.opponentAi
     modeCommandSent = false
     economy.value = null
     rejection.value = null
@@ -143,12 +146,17 @@ export const useSimStore = defineStore('sim', () => {
   // Read the newest header, not the 4 Hz readout, so a quick double press toggles correctly.
   const togglePause = () => (feed.header && isPaused(feed.header) ? resume() : pause())
   const reset = () => send({ type: 'reset' })
+  /** A new game with or without the AI opponent (also the way to switch the opponent). */
+  function startNewGame(withOpponentAi: boolean): boolean {
+    opponentAi.value = withOpponentAi
+    return send({ type: 'startGame', opponentAi: withOpponentAi })
+  }
   const clearError = () => (error.value = null)
   const setError = (message: string) => (error.value = message)
 
   return {
-    feed, info, status, error, mode, economy, rejection,
+    feed, info, status, error, mode, opponentAi, economy, rejection,
     count, paused, tick, tickRateHz, serverTickMs, budgetPct, snapshotsPerSec, mbPerSec, fps, worldWidth, worldHeight,
-    start, stop, send, setCount, pause, resume, togglePause, reset, clearError, setError,
+    start, stop, send, startNewGame, setCount, pause, resume, togglePause, reset, clearError, setError,
   }
 })

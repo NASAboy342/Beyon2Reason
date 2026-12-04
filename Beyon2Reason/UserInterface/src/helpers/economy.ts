@@ -9,6 +9,11 @@ export interface TeamEconomy {
   energyIncomePerSecond: number
   energyUpkeepPerSecond: number
   kills: number
+  /** The only score of the game: it rises with held metal spots and kills, and decays. */
+  dominance: number
+  /** Seconds until this team's Commander is back; 0 when it is alive. */
+  respawnSecondsLeft: number
+  metalSpotsHeld: number
 }
 
 export interface EconomyFrame {
@@ -18,6 +23,7 @@ export interface EconomyFrame {
 
 const FIELDS: (keyof TeamEconomy)[] = [
   'team', 'metal', 'energy', 'metalStorage', 'energyStorage', 'metalIncomePerSecond', 'energyIncomePerSecond', 'energyUpkeepPerSecond', 'kills',
+  'dominance', 'respawnSecondsLeft', 'metalSpotsHeld',
 ]
 
 /** A frame that is not shaped like an economy report is ignored (null) instead of breaking the readout. */
@@ -57,3 +63,25 @@ export function resourceState(stock: number, storage: number, netPerSecond: numb
   if (storage > 0 && stock >= storage - 0.5 && netPerSecond > 0) return 'full'
   return 'ok'
 }
+
+/** 1234.6 → "1,235". Dominance is a feeling, not a bank balance: whole numbers only. */
+export const formatDominance = (dominance: number): string => Math.round(dominance).toLocaleString('en-US')
+
+export type Leader = 'you' | 'rival' | 'even'
+
+export interface Standing {
+  /** Your part of the two Dominance values together, 0 to 1 (0.5 when both are 0). */
+  yourShare: number
+  /** Who is the top dog. A lead of less than 5 % of the total counts as even. */
+  leader: Leader
+}
+
+export function dominanceStanding(yours: number, rivals: number): Standing {
+  const total = yours + rivals
+  const yourShare = total > 0 ? yours / total : 0.5
+  const isEven = Math.abs(yours - rivals) < Math.max(1, total * 0.05)
+  return { yourShare, leader: isEven ? 'even' : yours > rivals ? 'you' : 'rival' }
+}
+
+/** 12.4 → "13 s" (rounded up: it says 1 s until it is really back). */
+export const formatSeconds = (seconds: number): string => `${Math.ceil(seconds)} s`

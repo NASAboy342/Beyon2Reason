@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { COMMANDER_START, openGame, screenOf, selectCommander, viewOf } from './gameHelpers'
+import { COMMANDER_START, GAME_ROUTE_WITH_AI, openGame, screenOf, selectCommander, viewOf } from './gameHelpers'
 import { numberOf } from './helpers'
 
 /** Runs against the REAL app: Vite on 5173 and the C# backend (run-test starts both). Every test opens a new game. */
@@ -207,9 +207,9 @@ test('going back to the game starts a new game', async ({ page }) => {
   await page.getByTestId('nav-simulation').click()
   await expect(page.getByTestId('sim-status')).toHaveAttribute('data-status', /live|paused/, { timeout: 15_000 })
 
-  await page.getByTestId('nav-game').click()
+  await page.getByTestId('nav-game').click() // no ?ai=off here: the AI plays, so the AI's first site may already be there
 
-  await expect(page.getByTestId('game-canvas')).toHaveAttribute('data-unit-count', '2', { timeout: 15_000 })
+  await expect(page.getByTestId('game-canvas')).toHaveAttribute('data-unit-count', /^[23]$/, { timeout: 15_000 })
   await expect(page.getByTestId('metal-stock')).toHaveText('1000', { timeout: 15_000 })
 })
 
@@ -255,4 +255,93 @@ test('screenshots of the game at desktop size, light and dark', async ({ page },
   await page.getByTestId('theme-toggle').click()
   await page.screenshot({ path: testInfo.outputPath('game-dark.png') })
   await page.getByTestId('theme-toggle').click()
+})
+
+// ---- the endless loop (milestone 5): Dominance, respawn, the AI opponent ----
+
+test('the Dominance card starts at 0 against 0 and says the war is even', async ({ page }) => {
+  await expect(page.getByTestId('dominance')).toHaveText('0')
+  await expect(page.getByTestId('rival-dominance')).toHaveText('0')
+  await expect(page.getByTestId('top-dog')).toHaveText('Even')
+  await expect(page.getByTestId('spots-held')).toHaveText('0')
+})
+
+test('the Dominance card and the respawn banners show what the server says', async ({ page }) => {
+  // The server's economy frames are rewritten on the way: you lead 1234 to 567, your Commander is down for 12.4 s, the rival's for 3 s.
+  await page.routeWebSocket('**/sim', (ws) => {
+    const server = ws.connectToServer()
+    server.onMessage((message) => {
+      if (typeof message === 'string' && message.includes('"type":"economy"')) {
+        const frame = JSON.parse(message)
+        frame.teams[0].dominance = 1234
+        frame.teams[0].respawnSecondsLeft = 12.4
+        frame.teams[0].metalSpotsHeld = 3
+        frame.teams[1].dominance = 567
+        frame.teams[1].respawnSecondsLeft = 3
+        ws.send(JSON.stringify(frame))
+      } else ws.send(message)
+    })
+    ws.onMessage((message) => server.send(message))
+  })
+  await page.reload()
+
+  await expect(page.getByTestId('dominance')).toHaveText('1,234', { timeout: 15_000 })
+  await expect(page.getByTestId('rival-dominance')).toHaveText('567')
+  await expect(page.getByTestId('top-dog')).toHaveText('You lead')
+  await expect(page.getByTestId('dominance-card')).toHaveAttribute('data-leader', 'you')
+  await expect(page.getByTestId('spots-held')).toHaveText('3')
+  await expect(page.getByTestId('respawn-banner')).toContainText('returns in 13 s')
+  await expect(page.getByTestId('rival-respawn-banner')).toContainText('returns in 3 s')
+})
+
+test('the banners are decorative: they never take clicks from the map', async ({ page }) => {
+  await page.routeWebSocket('**/sim', (ws) => {
+    const server = ws.connectToServer()
+    server.onMessage((message) => {
+      if (typeof message === 'string' && message.includes('"type":"economy"')) {
+        const frame = JSON.parse(message)
+        frame.teams[0].respawnSecondsLeft = 9
+        ws.send(JSON.stringify(frame))
+      } else ws.send(message)
+    })
+    ws.onMessage((message) => server.send(message))
+  })
+  await page.reload()
+  const banner = page.getByTestId('respawn-banner')
+  await expect(banner).toBeVisible({ timeout: 15_000 })
+
+  const box = (await banner.boundingBox())!
+  expect(await banner.evaluate((element) => getComputedStyle(element.parentElement!).pointerEvents)).toBe('none')
+  await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2, { button: 'right' })
+  await expect(page.getByTestId('context-menu')).toBeVisible() // the right-click went through to the map
+})
+
+test('the opponent switch: Idle keeps the other side still, AI wakes it up', async ({ page }) => {
+  test.setTimeout(90_000)
+  const canvas = page.getByTestId('game-canvas')
+  await expect(page.getByTestId('opponent-toggle')).toContainText('Idle')
+  await page.waitForTimeout(2500)
+  await expect(canvas).toHaveAttribute('data-unit-count', '2')
+
+  await page.getByTestId('opponent-toggle').click()
+
+  await expect(page.getByTestId('opponent-toggle')).toContainText('AI')
+  await expect(canvas).toHaveAttribute('data-unit-count', /^([3-9]|\d\d+)$/, { timeout: 20_000 }) // the AI's first building site
+
+  await page.getByTestId('opponent-toggle').click()
+  await expect(page.getByTestId('opponent-toggle')).toContainText('Idle')
+  await expect(canvas).toHaveAttribute('data-unit-count', '2', { timeout: 15_000 }) // a new game without the AI
+})
+
+test('against the AI the rival takes metal spots and its Dominance rises', async ({ page }, testInfo) => {
+  test.setTimeout(120_000)
+  await page.goto(GAME_ROUTE_WITH_AI)
+  await page.reload() // only the hash changed: reload so that the view starts a new game with the AI
+  await expect(page.getByTestId('opponent-toggle')).toContainText('AI')
+  await expect(page.getByTestId('game-canvas')).toHaveAttribute('data-unit-count', /^([3-9]|\d\d+)$/, { timeout: 20_000 })
+
+  // an extractor on a spot is walked to, built (1800 / 300 = 6 s) and then counts
+  await expect.poll(async () => numberOf(page.getByTestId('rival-dominance')), { timeout: 90_000 }).toBeGreaterThan(0)
+  await expect(page.getByTestId('top-dog')).toHaveText('Rival leads')
+  await page.screenshot({ path: testInfo.outputPath('game-against-ai.png') })
 })
