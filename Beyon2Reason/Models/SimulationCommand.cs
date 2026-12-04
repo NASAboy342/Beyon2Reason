@@ -22,6 +22,9 @@ public class SimulationCommand
     /// <summary>For "startGame": whether an AI plays the other team. Left out means yes.</summary>
     public bool? OpponentAi { get; set; }
 
+    /// <summary>For "startGame": whether the fog of war hides what team 0 cannot see. Left out means yes.</summary>
+    public bool? FogOfWar { get; set; }
+
     /// <summary>For "produce": the factory whose queue gets the units (the number of units is <see cref="Count"/>, 1 when left out).</summary>
     public int? FactoryIndex { get; set; }
 }

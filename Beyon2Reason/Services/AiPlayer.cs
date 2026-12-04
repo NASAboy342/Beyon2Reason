@@ -5,11 +5,12 @@ namespace Beyon2Reason.Services;
 
 /// <summary>
 /// A scripted opponent. It plays one team through exactly the calls and read accessors a human player's orders end up in
-/// (build, assist, produce, move): no free resources, no teleporting, no knowledge a player could not have on the map.
-/// Once per second of game time it (1) lets the Commander place the next structure of a fixed build script, (2) sends idle
-/// constructors to help, (3) keeps the first vehicle plant producing a mixed army, and (4) sends the whole army at the enemy
-/// Commander once there are enough units. It is deterministic: the same world gives the same orders. Skill levels, and
-/// "attention to the leader" or catch-up help (see GamePlan.md), are not built.
+/// (build, assist, produce, move): no free resources, no teleporting, and it only knows what its team can see (the fog of war,
+/// when it is on). Once per second of game time it (1) lets the Commander place the next structure of a fixed build script,
+/// (2) lets an idle constructor place the next second-tier structure, (3) sends the remaining idle constructors to help,
+/// (4) keeps every factory producing, and (5) sends the whole army at the enemy Commander once there are enough units.
+/// It is deterministic: the same world gives the same orders. Skill levels, and "attention to the leader" or catch-up help
+/// (see GamePlan.md), are not built.
 /// </summary>
 public sealed class AiPlayer
 {
@@ -17,12 +18,19 @@ public sealed class AiPlayer
     const float SecondsBetweenWaves = 20f;
     const float AffordableFractionOfTheCost = 0.5f;
     const int ConstructorsToProduce = 2;
+    const int AdvancedConstructorsToProduce = 1;
 
-    /// <summary>The build script: "have at least this many of this structure" in this order; the first one that is missing is built next.</summary>
-    static readonly (string Identifier, int Target)[] BuildScript =
+    /// <summary>The Commander's build script: "have at least this many of this structure" in this order; the first one that is missing is built next.</summary>
+    static readonly (string Identifier, int Target)[] CommanderScript =
     {
         ("metalExtractor", 2), ("solarCollector", 2), ("metalExtractor", 4), ("vehiclePlant", 1), ("windTurbine", 2), ("metalExtractor", 6),
-        ("solarCollector", 4), ("energyConverter", 1), ("windTurbine", 4), ("metalExtractor", 8), ("vehiclePlant", 2),
+        ("solarCollector", 4), ("energyConverter", 1), ("radarTower", 1), ("windTurbine", 4), ("metalExtractor", 8), ("vehiclePlant", 2),
+    };
+
+    /// <summary>What the constructors build (whichever idle one can build it): the second tier.</summary>
+    static readonly (string Identifier, int Target)[] ConstructorScript =
+    {
+        ("advancedVehiclePlant", 1), ("fusionReactor", 1), ("advancedMetalExtractor", 2),
     };
 
     static readonly string[] ArmyCycle = { "raider", "assaultTank", "raider", "artilleryTank" };
@@ -31,13 +39,18 @@ public sealed class AiPlayer
     readonly GameRules _rules;
     readonly IUnitDefinitionCatalog _catalog;
     readonly int _ticksPerSecond;
-    readonly (int TypeIndex, int Target)[] _script;
+    readonly (int TypeIndex, int Target)[] _commanderScript;
+    readonly (int TypeIndex, int Target)[] _constructorScript;
     readonly int[] _armyCycleTypeIndexes;
     readonly int _constructorTypeIndex;
+    readonly int _advancedConstructorTypeIndex;
+    readonly int _heavyTankTypeIndex;
+    readonly int _advancedPlantTypeIndex;
 
     long _lastWaveTick = long.MinValue / 2;
     int _armyCycleStep;
     int _constructorsQueued;
+    int _advancedConstructorsQueued;
 
     /// <summary>How many orders the AI gave and how many of them the world rejected (it should be few).</summary>
     public int OrdersIssued { get; private set; }
@@ -49,9 +62,13 @@ public sealed class AiPlayer
         _rules = rules;
         _catalog = catalog;
         _ticksPerSecond = ticksPerSecond;
-        _script = BuildScript.Select(entry => (catalog.GetIndexOfIdentifier(entry.Identifier), entry.Target)).ToArray();
+        _commanderScript = CommanderScript.Select(entry => (catalog.GetIndexOfIdentifier(entry.Identifier), entry.Target)).ToArray();
+        _constructorScript = ConstructorScript.Select(entry => (catalog.GetIndexOfIdentifier(entry.Identifier), entry.Target)).ToArray();
         _armyCycleTypeIndexes = ArmyCycle.Select(catalog.GetIndexOfIdentifier).ToArray();
         _constructorTypeIndex = catalog.GetIndexOfIdentifier("constructionVehicle");
+        _advancedConstructorTypeIndex = catalog.GetIndexOfIdentifier("advancedConstructionVehicle");
+        _heavyTankTypeIndex = catalog.GetIndexOfIdentifier("heavyTank");
+        _advancedPlantTypeIndex = catalog.GetIndexOfIdentifier("advancedVehiclePlant");
     }
 
     /// <summary>Call it after every tick. It only acts once per second of game time.</summary>
@@ -61,24 +78,25 @@ public sealed class AiPlayer
             return;
 
         var view = LookAround(world);
-        BuildNextStructure(world, view);
+        BuildNextStructureWithTheCommander(world, view);
+        BuildNextAdvancedStructureWithAConstructor(world, view);
         SendConstructorsToHelp(world, view);
-        KeepTheFactoryProducing(world, view);
+        KeepTheFactoriesProducing(world, view);
         SendTheArmy(world, view);
     }
 
     sealed class View
     {
         public int CommanderIndex = -1;
-        public int FactoryIndex = -1;
-        public readonly int[] CountOfType = new int[64];
+        public readonly List<int> Factories = new();
+        public readonly int[] CountOfType = new int[256];
         public int StructureCount;
         public readonly List<int> IdleConstructors = new();
         public readonly List<int> Army = new();
         public int EnemyCommanderIndex = -1;
     }
 
-    /// <summary>One pass over the units: what the AI owns, and the enemy Commander.</summary>
+    /// <summary>One pass over the units: what the AI owns, and the enemy Commander if its team can see it.</summary>
     View LookAround(SimulationWorld world)
     {
         var view = new View();
@@ -91,13 +109,12 @@ public sealed class AiPlayer
             var definition = _catalog.GetByIndex(typeIndex);
             if (world.GetTeam(unitIndex) != _team)
             {
-                if (definition.Kind == UnitKind.Commander && view.EnemyCommanderIndex < 0)
+                if (definition.Kind == UnitKind.Commander && view.EnemyCommanderIndex < 0 && world.IsVisibleToTeam(_team, unitIndex))
                     view.EnemyCommanderIndex = unitIndex;
                 continue;
             }
 
-            if (typeIndex < view.CountOfType.Length)
-                view.CountOfType[typeIndex]++;
+            view.CountOfType[typeIndex]++;
             bool isFinished = world.GetBuildProgress(unitIndex) >= 1f;
 
             switch (definition.Kind)
@@ -110,8 +127,8 @@ public sealed class AiPlayer
                     break;
                 case UnitKind.Factory:
                     view.StructureCount++;
-                    if (isFinished && view.FactoryIndex < 0)
-                        view.FactoryIndex = unitIndex;
+                    if (isFinished)
+                        view.Factories.Add(unitIndex);
                     break;
                 case UnitKind.Building:
                     view.StructureCount++;
@@ -124,13 +141,13 @@ public sealed class AiPlayer
         return view;
     }
 
-    void BuildNextStructure(SimulationWorld world, View view)
+    void BuildNextStructureWithTheCommander(SimulationWorld world, View view)
     {
         int commanderIndex = view.CommanderIndex;
         if (commanderIndex < 0 || world.GetBuildTarget(commanderIndex) >= 0)
             return; // no Commander, or it is busy with a site
 
-        foreach (var (typeIndex, target) in _script)
+        foreach (var (typeIndex, target) in _commanderScript)
         {
             if (view.CountOfType[typeIndex] >= target)
                 continue;
@@ -139,26 +156,51 @@ public sealed class AiPlayer
             if (world.GetMetalStock(_team) < definition.MetalCost * AffordableFractionOfTheCost)
                 return; // wait until the economy can pay for the next step: the script never skips ahead
 
-            float commanderX = world.GetPositionX(commanderIndex);
-            float commanderY = world.GetPositionY(commanderIndex);
-            if (!TryChoosePosition(world, definition, view.StructureCount, commanderX, commanderY, out float positionX, out float positionY))
-                return;
-
-            Record(world.TryIssueBuildOrder(new[] { commanderIndex }, typeIndex, positionX, positionY, out _));
+            PlaceStructure(world, view, commanderIndex, typeIndex, definition);
             return; // one new site per think
         }
     }
 
-    /// <summary>Extractors go on the free metal spot nearest to the Commander; everything else on a ring around the Commander.</summary>
-    bool TryChoosePosition(SimulationWorld world, UnitDefinition definition, int structureCount, float commanderX, float commanderY, out float positionX, out float positionY)
+    /// <summary>The next structure of the second tier goes to an idle constructor that can build it.</summary>
+    void BuildNextAdvancedStructureWithAConstructor(SimulationWorld world, View view)
+    {
+        foreach (var (typeIndex, target) in _constructorScript)
+        {
+            if (view.CountOfType[typeIndex] >= target)
+                continue;
+
+            var definition = _catalog.GetByIndex(typeIndex);
+            int builderIndex = view.IdleConstructors.FirstOrDefault(
+                constructorIndex => _catalog.GetByIndex(world.GetUnitTypeIndex(constructorIndex)).BuildList.Contains(definition.Identifier, StringComparer.OrdinalIgnoreCase), -1);
+            if (builderIndex < 0 || world.GetMetalStock(_team) < definition.MetalCost * AffordableFractionOfTheCost)
+                continue; // nobody can build it right now: look at the next entry
+
+            PlaceStructure(world, view, builderIndex, typeIndex, definition);
+            view.IdleConstructors.Remove(builderIndex);
+            return;
+        }
+    }
+
+    void PlaceStructure(SimulationWorld world, View view, int builderIndex, int typeIndex, UnitDefinition definition)
+    {
+        float builderX = world.GetPositionX(builderIndex);
+        float builderY = world.GetPositionY(builderIndex);
+        if (!TryChoosePosition(world, definition, view.StructureCount, builderX, builderY, out float positionX, out float positionY))
+            return;
+
+        Record(world.TryIssueBuildOrder(new[] { builderIndex }, typeIndex, positionX, positionY, out _));
+    }
+
+    /// <summary>Extractors go on the free metal spot nearest to the builder; everything else on a ring around the builder.</summary>
+    bool TryChoosePosition(SimulationWorld world, UnitDefinition definition, int structureCount, float builderX, float builderY, out float positionX, out float positionY)
     {
         if (definition.MetalSpotMultiplier > 0)
-            return world.TryFindNearestFreeMetalSpot(commanderX, commanderY, out positionX, out positionY);
+            return world.TryFindNearestFreeMetalSpot(builderX, builderY, out positionX, out positionY);
 
         double angle = structureCount * 0.9;
         double radius = 70 + 25 * (structureCount % 3);
-        positionX = Math.Clamp(commanderX + (float)(radius * Math.Cos(angle)), 50f, world.Width - 50f);
-        positionY = Math.Clamp(commanderY + (float)(radius * Math.Sin(angle)), 50f, world.Height - 50f);
+        positionX = Math.Clamp(builderX + (float)(radius * Math.Cos(angle)), 50f, world.Width - 50f);
+        positionY = Math.Clamp(builderY + (float)(radius * Math.Sin(angle)), 50f, world.Height - 50f);
         return true;
     }
 
@@ -173,19 +215,27 @@ public sealed class AiPlayer
         Record(world.TryIssueAssistOrder(view.IdleConstructors, siteIndex));
     }
 
-    void KeepTheFactoryProducing(SimulationWorld world, View view)
+    void KeepTheFactoriesProducing(SimulationWorld world, View view)
     {
-        if (view.FactoryIndex < 0 || world.GetProductionQueueLength(view.FactoryIndex) >= 2)
-            return;
+        foreach (int factoryIndex in view.Factories)
+        {
+            if (world.GetProductionQueueLength(factoryIndex) >= 2)
+                continue;
 
-        int typeIndex;
+            if (world.GetUnitTypeIndex(factoryIndex) == _advancedPlantTypeIndex)
+                ProduceAtTheAdvancedPlant(world, factoryIndex);
+            else
+                ProduceAtAFirstTierPlant(world, factoryIndex);
+        }
+    }
+
+    /// <summary>The first tier: two constructors, then a mix of raiders, assault tanks and artillery.</summary>
+    void ProduceAtAFirstTierPlant(SimulationWorld world, int factoryIndex)
+    {
         bool isConstructor = _constructorsQueued < ConstructorsToProduce;
-        if (isConstructor)
-            typeIndex = _constructorTypeIndex;
-        else
-            typeIndex = _armyCycleTypeIndexes[_armyCycleStep % _armyCycleTypeIndexes.Length];
+        int typeIndex = isConstructor ? _constructorTypeIndex : _armyCycleTypeIndexes[_armyCycleStep % _armyCycleTypeIndexes.Length];
 
-        var rejection = world.TryEnqueueProduction(view.FactoryIndex, typeIndex, 1);
+        var rejection = world.TryEnqueueProduction(factoryIndex, typeIndex, 1);
         Record(rejection);
         if (rejection != OrderRejection.None)
             return;
@@ -193,6 +243,16 @@ public sealed class AiPlayer
             _constructorsQueued++;
         else
             _armyCycleStep++;
+    }
+
+    /// <summary>The second tier: one advanced constructor, then heavy tanks.</summary>
+    void ProduceAtTheAdvancedPlant(SimulationWorld world, int factoryIndex)
+    {
+        bool isAdvancedConstructor = _advancedConstructorsQueued < AdvancedConstructorsToProduce;
+        var rejection = world.TryEnqueueProduction(factoryIndex, isAdvancedConstructor ? _advancedConstructorTypeIndex : _heavyTankTypeIndex, 1);
+        Record(rejection);
+        if (rejection == OrderRejection.None && isAdvancedConstructor)
+            _advancedConstructorsQueued++;
     }
 
     void SendTheArmy(SimulationWorld world, View view)
@@ -210,6 +270,7 @@ public sealed class AiPlayer
         }
         else
         {
+            // The enemy Commander is not in sight: the army goes to where the enemy started (which the AI knows from the map).
             var enemyStart = _rules.TeamStarts.FirstOrDefault(teamStart => teamStart.TeamIndex != _team);
             if (enemyStart is null)
                 return;

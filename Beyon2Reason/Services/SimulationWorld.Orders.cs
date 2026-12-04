@@ -116,7 +116,10 @@ public sealed partial class SimulationWorld
         _buildProgress[unitIndex] = buildProgress;
         ResetCombatState(unitIndex);
         if (buildProgress < 1f)
+        {
             _siteCount++;
+            _siteIndices.Add(unitIndex);
+        }
         if (reusesDeadSlot)
             _deadUnitCount--;
         else
@@ -344,6 +347,8 @@ public sealed partial class SimulationWorld
 
     // Read access, used by the tests.
     public OrderKind GetOrderKind(int unitIndex) => _orderKind[unitIndex];
+    public float GetOrderDestinationX(int unitIndex) => _orderDestinationX[unitIndex];
+    public float GetOrderDestinationY(int unitIndex) => _orderDestinationY[unitIndex];
     public bool IsSettled(int unitIndex) => _isSettled[unitIndex] != 0;
     public int GetUnitTypeIndex(int unitIndex) => _unitTypeIndex[unitIndex];
     public bool IsBlockedAt(float positionX, float positionY) => _navigationGrid.IsBlockedAt(positionX, positionY);

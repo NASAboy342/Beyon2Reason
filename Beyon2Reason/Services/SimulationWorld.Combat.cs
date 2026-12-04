@@ -484,6 +484,7 @@ public sealed partial class SimulationWorld
         else
         {
             _siteCount--;
+            _siteIndices.Remove(unitIndex);
             FreeMetalSpotOf(unitIndex);
         }
 

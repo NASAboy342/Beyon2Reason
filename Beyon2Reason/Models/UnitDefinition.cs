@@ -40,6 +40,9 @@ public record UnitDefinition
 
     public float SightRange { get; init; }
 
+    /// <summary>How far it detects units as anonymous dots (radar), beyond what it can see. 0 for most units.</summary>
+    public float RadarRange { get; init; }
+
     public float MetalIncomePerSecond { get; init; }
     public float EnergyIncomePerSecond { get; init; }
     public float EnergyUpkeepPerSecond { get; init; }

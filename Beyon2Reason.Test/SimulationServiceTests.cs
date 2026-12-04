@@ -358,7 +358,7 @@ public class SimulationServiceTests
         long sequenceNumber = 0;
         Assert.That((await WaitForNextHeader(service, sequenceNumber)).UnitCount, Is.EqualTo(0u));
 
-        service.StartGame(opponentAi: false);
+        service.StartGame(opponentAi: false, fogOfWar: false);
         service.BuildStructure(new[] { 0 }, "solarCollector", 540f, 2048f);
 
         var timeout = DateTime.UtcNow.AddSeconds(10);

@@ -173,11 +173,11 @@ public sealed partial class SimulationWorld
         AdvanceCombat(secondsPerTick);                                                      // targets (parallel), shots, projectiles, deaths (serial)
         mark = timings is null ? 0 : Stopwatch.GetTimestamp();
         AdvanceEndlessLoop(secondsPerTick);                                                 // Dominance, Commander respawn
+        if (timings is not null) timings.EndlessLoop += TakeMark(ref mark);
+        AdvanceFogOfWar();                                                                  // who sees what (every few ticks)
+        if (timings is not null) timings.FogOfWar += TakeMark(ref mark);
         if (timings is not null)
-        {
-            timings.EndlessLoop += TakeMark(ref mark);
             timings.TickCount++;
-        }
         TickNumber++;
     }
 
@@ -377,6 +377,8 @@ public sealed partial class SimulationWorld
 
         bool markDeadAndSites = _deadUnitCount > 0 || _siteCount > 0;
         bool showHealth = _combatEnabled;
+        var visibilityMap = _visibilityMap;
+        int viewerTeam = _fogViewerTeam;
 
         for (int unitIndex = firstUnitIndex; unitIndex < endUnitIndex; unitIndex++)
         {
@@ -401,8 +403,28 @@ public sealed partial class SimulationWorld
             }
             teamAndType |= fractionSteps << SnapshotLayout.FractionShift;
 
-            unitRecords[unitIndex].PositionX = _positionX[unitIndex];
-            unitRecords[unitIndex].PositionY = _positionY[unitIndex];
+            float positionX = _positionX[unitIndex];
+            float positionY = _positionY[unitIndex];
+
+            // Fog of war: an enemy the viewer cannot see is left out, one that only radar detects becomes an anonymous dot.
+            bool isEnemyOfTheViewer = visibilityMap is not null && _team[unitIndex] != viewerTeam && (_deadUnitCount == 0 || _isAlive[unitIndex] != 0);
+            if (isEnemyOfTheViewer)
+            {
+                byte fogState = visibilityMap!.StateAt(viewerTeam, positionX, positionY);
+                if (fogState == VisibilityMap.Radar)
+                {
+                    teamAndType = _team[unitIndex] | SnapshotLayout.RadarDotFlag | (SnapshotLayout.FractionSteps << SnapshotLayout.FractionShift);
+                }
+                else if (fogState != VisibilityMap.Visible)
+                {
+                    teamAndType = SnapshotLayout.HiddenFlag;
+                    positionX = 0f;
+                    positionY = 0f;
+                }
+            }
+
+            unitRecords[unitIndex].PositionX = positionX;
+            unitRecords[unitIndex].PositionY = positionY;
             unitRecords[unitIndex].TeamAndSpareBits = teamAndType;
         }
     }

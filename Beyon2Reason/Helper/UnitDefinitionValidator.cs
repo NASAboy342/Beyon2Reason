@@ -28,6 +28,9 @@ public static class UnitDefinitionValidator
             }
         }
 
+        if (unitDefinitions.Count > SnapshotLayout.MaximumUnitTypeCount)
+            problems.Add($"There can be at most {SnapshotLayout.MaximumUnitTypeCount} unit definitions (the type index has 8 bits on the wire), found {unitDefinitions.Count}.");
+
         int commanderCount = unitDefinitions.Count(unitDefinition => unitDefinition.Kind == UnitKind.Commander);
         if (commanderCount != 1)
         {
@@ -62,6 +65,7 @@ public static class UnitDefinitionValidator
         RequireNotNegative(problems, label, "buildPower", unitDefinition.BuildPower);
         RequireNotNegative(problems, label, "buildRange", unitDefinition.BuildRange);
         RequireNotNegative(problems, label, "sightRange", unitDefinition.SightRange);
+        RequireNotNegative(problems, label, "radarRange", unitDefinition.RadarRange);
         RequireNotNegative(problems, label, "metalIncomePerSecond", unitDefinition.MetalIncomePerSecond);
         RequireNotNegative(problems, label, "energyIncomePerSecond", unitDefinition.EnergyIncomePerSecond);
         RequireNotNegative(problems, label, "energyUpkeepPerSecond", unitDefinition.EnergyUpkeepPerSecond);

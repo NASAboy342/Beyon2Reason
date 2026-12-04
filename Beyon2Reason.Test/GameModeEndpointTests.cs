@@ -102,7 +102,7 @@ public class GameModeEndpointTests
         using var webSocket = await ConnectAsync();
         await WaitForUnitCountAsync(webSocket, 200u);
 
-        await SendTextAsync(webSocket, "{\"type\":\"startGame\",\"opponentAi\":false}");
+        await SendTextAsync(webSocket, "{\"type\":\"startGame\",\"opponentAi\":false,\"fogOfWar\":false}");
         var economyFrame = await ReceiveTextFrameOfTypeAsync(webSocket, "economy");
 
         Assert.That(((JArray)economyFrame["teams"]!).Count, Is.EqualTo(2));
@@ -114,7 +114,7 @@ public class GameModeEndpointTests
     public async Task ARejectedOrder_ArrivesAsAnOrderRejectedFrame()
     {
         using var webSocket = await ConnectAsync();
-        await SendTextAsync(webSocket, "{\"type\":\"startGame\",\"opponentAi\":false}");
+        await SendTextAsync(webSocket, "{\"type\":\"startGame\",\"opponentAi\":false,\"fogOfWar\":false}");
         await WaitForUnitCountAsync(webSocket, 2u);
 
         await SendTextAsync(webSocket, "{\"type\":\"build\",\"unitIndices\":[0],\"unitTypeIdentifier\":\"metalExtractor\",\"destinationX\":2000,\"destinationY\":100}");
@@ -128,7 +128,7 @@ public class GameModeEndpointTests
     public async Task SetCount_WhileAGameRuns_GetsAnErrorFrame_AndStopGameBringsTheDemoBack()
     {
         using var webSocket = await ConnectAsync();
-        await SendTextAsync(webSocket, "{\"type\":\"startGame\",\"opponentAi\":false}");
+        await SendTextAsync(webSocket, "{\"type\":\"startGame\",\"opponentAi\":false,\"fogOfWar\":false}");
         await WaitForUnitCountAsync(webSocket, 2u);
 
         await SendTextAsync(webSocket, "{\"type\":\"setCount\",\"count\":50}");
@@ -144,7 +144,7 @@ public class GameModeEndpointTests
     public async Task APausedGame_StillDeliversTheRejectionOfANewOrder()
     {
         using var webSocket = await ConnectAsync();
-        await SendTextAsync(webSocket, "{\"type\":\"startGame\",\"opponentAi\":false}");
+        await SendTextAsync(webSocket, "{\"type\":\"startGame\",\"opponentAi\":false,\"fogOfWar\":false}");
         await WaitForUnitCountAsync(webSocket, 2u);
         await SendTextAsync(webSocket, "{\"type\":\"pause\"}");
         await Task.Delay(300);
@@ -174,7 +174,7 @@ public class GameModeEndpointTests
     public async Task TheEconomyFrame_ContainsTheNewFields()
     {
         using var webSocket = await ConnectAsync();
-        await SendTextAsync(webSocket, "{\"type\":\"startGame\",\"opponentAi\":false}");
+        await SendTextAsync(webSocket, "{\"type\":\"startGame\",\"opponentAi\":false,\"fogOfWar\":false}");
 
         var frame = await ReceiveTextFrameOfTypeAsync(webSocket, "economy");
 
@@ -188,7 +188,7 @@ public class GameModeEndpointTests
     public async Task SpawnArmies_OverTheSocket_WorksInAGame_AndNeedsACount()
     {
         using var webSocket = await ConnectAsync();
-        await SendTextAsync(webSocket, "{\"type\":\"startGame\",\"opponentAi\":false}");
+        await SendTextAsync(webSocket, "{\"type\":\"startGame\",\"opponentAi\":false,\"fogOfWar\":false}");
         await WaitForUnitCountAsync(webSocket, 2u);
 
         await SendTextAsync(webSocket, "{\"type\":\"spawnArmies\"}");
@@ -209,5 +209,33 @@ public class GameModeEndpointTests
 
         var error = await ReceiveTextFrameOfTypeAsync(webSocket, "error");
         Assert.That((string?)error["message"], Does.Contain("Start a game first"));
+    }
+
+    [Test]
+    public async Task StartGame_WithTheFogLeftOut_SendsAFogFrame_AndFogOfWarFalseTurnsItOff()
+    {
+        using var webSocket = await ConnectAsync();
+        await SendTextAsync(webSocket, "{\"type\":\"startGame\",\"opponentAi\":false}"); // no fogOfWar field: fog is on
+        var fogFrame = await ReceiveTextFrameOfTypeAsync(webSocket, "fog");
+        Assert.That((int)fogFrame["columns"]!, Is.EqualTo(128));
+
+        await SendTextAsync(webSocket, "{\"type\":\"startGame\",\"opponentAi\":false,\"fogOfWar\":false}");
+        await WaitForUnitCountAsync(webSocket, 2u);
+
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(2));
+        int fogFramesAfterwards = 0;
+        try
+        {
+            while (true)
+            {
+                var (messageType, data) = await ReceiveMessageAsync(webSocket);
+                if (messageType == WebSocketMessageType.Text && (string?)JObject.Parse(Encoding.UTF8.GetString(data))["type"] == "fog")
+                    fogFramesAfterwards++;
+                if (timeout.IsCancellationRequested)
+                    break;
+            }
+        }
+        catch (OperationCanceledException) { }
+        Assert.That(fogFramesAfterwards, Is.LessThanOrEqualTo(1), "at most one frame that was already on its way when the game restarted");
     }
 }

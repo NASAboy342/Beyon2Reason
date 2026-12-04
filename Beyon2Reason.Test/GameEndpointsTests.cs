@@ -43,14 +43,14 @@ public class GameEndpointsTests
     }
 
     [Test]
-    public async Task GetDefinitions_ReturnsTheElevenUnitTypesInCamelCase()
+    public async Task GetDefinitions_ReturnsTheSeventeenUnitTypesInCamelCase()
     {
         var response = await _httpClient.GetAsync("/api/game/definitions");
         var body = JObject.Parse(await response.Content.ReadAsStringAsync());
 
         Assert.That((int)response.StatusCode, Is.EqualTo(200));
         var unitDefinitions = (JArray)body["unitDefinitions"]!;
-        Assert.That(unitDefinitions, Has.Count.EqualTo(11));
+        Assert.That(unitDefinitions, Has.Count.EqualTo(17));
         Assert.That((string?)unitDefinitions[0]["identifier"], Is.EqualTo("commander"));
         Assert.That((string?)unitDefinitions[0]["kind"], Is.EqualTo("commander"));
         var raider = unitDefinitions.Single(unitDefinition => (string?)unitDefinition["identifier"] == "raider");

@@ -158,7 +158,7 @@ public static class SimulationEndpoints
                     service.MoveUnits(command.UnitIndices, command.DestinationX.Value, command.DestinationY.Value);
                     return null;
                 case "startgame":
-                    service.StartGame(command.OpponentAi ?? true);
+                    service.StartGame(command.OpponentAi ?? true, command.FogOfWar ?? true);
                     return null;
                 case "spawnarmies":
                     if (command.Count is null)

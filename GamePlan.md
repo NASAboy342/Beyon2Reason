@@ -1,6 +1,6 @@
 # Beyon2Reason — game plan (2D, inspired by Beyond All Reason)
 
-Status: M0 to M6 done; M7 (fog of war, radar, T2, more units) is the open end of the plan. Written 2026-12-03.
+Status: M0 to M6 done; M7 (second tier, nano turrets, fog of war and radar): backend done, UI (fog overlay, radar dots, new icons) in progress. Written 2026-12-03.
 
 ## 0. Design pillar: war without reason
 

@@ -28,6 +28,11 @@ public sealed partial class SimulationWorld
 
     bool[][] _canBuild = Array.Empty<bool[]>();
     readonly List<int> _activeBuilders = new();
+    readonly List<int> _siteIndices = new();    // every building site that is not finished yet
+    readonly List<int> _nanoTurrets = new();    // finished units that only help build (building, build power, nothing to build themselves)
+
+    /// <summary>A nano turret looks for a site to help with this often (every this many ticks) while it is idle.</summary>
+    const int TicksBetweenNanoTurretScans = 10;
     readonly List<int> _activeFactories = new();
     readonly List<int> _unitsAskingForProgress = new();
     readonly Dictionary<int, Queue<int>> _productionQueueOfFactory = new();
@@ -232,6 +237,9 @@ public sealed partial class SimulationWorld
 
     void AdvanceConstruction(double secondsInThisTick)
     {
+        if (_nanoTurrets.Count > 0 && _siteIndices.Count > 0 && TickNumber % TicksBetweenNanoTurretScans == 0)
+            SendIdleNanoTurretsToSites();
+
         _unitsAskingForProgress.Clear();
         AskForProgressOfBuilders(secondsInThisTick);
         AskForProgressOfFactories(secondsInThisTick);
@@ -292,6 +300,52 @@ public sealed partial class SimulationWorld
         if (_progressRequestOfUnit[unitIndex] == 0f)
             _unitsAskingForProgress.Add(unitIndex);
         _progressRequestOfUnit[unitIndex] += progress;
+    }
+
+    /// <summary>
+    /// A nano turret that has nothing to do helps the nearest site of its own team within its build range (plus the site's radius).
+    /// Nobody has to order it: that is what a nano turret is for. It stays on the site until it is finished (or destroyed).
+    /// </summary>
+    void SendIdleNanoTurretsToSites()
+    {
+        foreach (int turretIndex in _nanoTurrets)
+        {
+            int currentTarget = _buildTarget[turretIndex];
+            if (currentTarget >= 0 && IsAlive(currentTarget) && _buildProgress[currentTarget] < 1f)
+                continue;
+
+            int nearestSite = FindNearestSiteInReach(turretIndex);
+            if (nearestSite < 0)
+                continue;
+
+            _buildTarget[turretIndex] = nearestSite;
+            if (_isActiveBuilder[turretIndex] == 0)
+            {
+                _isActiveBuilder[turretIndex] = 1;
+                _activeBuilders.Add(turretIndex);
+            }
+        }
+    }
+
+    int FindNearestSiteInReach(int builderIndex)
+    {
+        int nearestSite = -1;
+        float nearestSquaredDistance = float.MaxValue;
+        foreach (int siteIndex in _siteIndices)
+        {
+            if (_team[siteIndex] != _team[builderIndex] || !IsWithinBuildRange(builderIndex, siteIndex))
+                continue;
+
+            float offsetX = _positionX[builderIndex] - _positionX[siteIndex];
+            float offsetY = _positionY[builderIndex] - _positionY[siteIndex];
+            float squaredDistance = offsetX * offsetX + offsetY * offsetY;
+            if (squaredDistance < nearestSquaredDistance)
+            {
+                nearestSquaredDistance = squaredDistance;
+                nearestSite = siteIndex;
+            }
+        }
+        return nearestSite;
     }
 
     /// <summary>The unit type being made and how much of it is still missing, for a site or for the front of a factory's queue.</summary>
@@ -356,6 +410,7 @@ public sealed partial class SimulationWorld
                 if (finishes)
                 {
                     _siteCount--;
+                    _siteIndices.Remove(unitIndex);
                     RegisterCompletedUnit(unitIndex);
                 }
             }

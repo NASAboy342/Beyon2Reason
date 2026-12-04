@@ -16,6 +16,7 @@ public sealed class SimulationService : ISimulationService, IDisposable
 {
     const int SnapshotRingSize = 4;
     const int TicksBetweenEconomyReports = 8;
+    const int TicksBetweenFogFrames = 30;
     const int MaximumQueuedRejectionsPerSubscription = 50;
 
     readonly SimulationOptions _options;
@@ -26,6 +27,8 @@ public sealed class SimulationService : ISimulationService, IDisposable
     readonly object _subscriptionsLock = new();
     volatile bool _isGameMode;
     bool _opponentAi = true;
+    bool _fogOfWar = true;
+    bool _fogFrameIsDue; // tick thread only: publish the fog right after a game starts
     AiPlayer[] _aiPlayers = Array.Empty<AiPlayer>(); // only the tick thread touches this
     bool _worldIsAGame; // tick thread only: the world is really the game world (_isGameMode is set earlier, by the calling thread)
     readonly Thread _tickThread;
@@ -79,6 +82,9 @@ public sealed class SimulationService : ISimulationService, IDisposable
     {
         _world = CreateGameWorld();
         _worldIsAGame = true;
+        if (_fogOfWar)
+            _world.EnableFogOfWar(0); // the person at the keyboard is team 0
+        _fogFrameIsDue = _fogOfWar;
         _aiPlayers = _opponentAi && _unitDefinitionCatalog is not null && _gameRules is not null
             ? _gameRules.TeamStarts
                 .Where(teamStart => teamStart.TeamIndex != 0)
@@ -167,7 +173,7 @@ public sealed class SimulationService : ISimulationService, IDisposable
         });
     }
 
-    public void StartGame(bool opponentAi = true)
+    public void StartGame(bool opponentAi = true, bool fogOfWar = true)
     {
         if (_unitDefinitionCatalog is null || _gameRules is null)
             throw new InvalidOperationException("Starting a game needs the unit definitions and the game rules.");
@@ -176,6 +182,7 @@ public sealed class SimulationService : ISimulationService, IDisposable
         _pendingCommands.Enqueue(() =>
         {
             _opponentAi = opponentAi;
+            _fogOfWar = fogOfWar;
             StartNewGame();
         });
     }
@@ -335,6 +342,8 @@ public sealed class SimulationService : ISimulationService, IDisposable
 
             if (worldAdvanced || _hasUnpublishedChange)
                 PublishSnapshot();
+            if (_worldIsAGame && _world.FogViewerTeam is not null && (_fogFrameIsDue || (worldAdvanced && _world.TickNumber % TicksBetweenFogFrames == 0)))
+                PublishFogFrame();
             if (_worldIsAGame && (_hasUnpublishedChange || (worldAdvanced && _world.TickNumber % TicksBetweenEconomyReports == 0)))
                 PublishEconomyReport();
             _hasUnpublishedChange = false;
@@ -413,6 +422,23 @@ public sealed class SimulationService : ISimulationService, IDisposable
             subscription.SetLatestEconomyReport(reportJson);
     }
 
+    /// <summary>Tick thread: what the viewer's team knows of the map, as the latest fog frame of every subscription.</summary>
+    void PublishFogFrame()
+    {
+        _fogFrameIsDue = false;
+        int viewerTeam = _world.FogViewerTeam!.Value;
+        string frameJson = JsonHelper.Serialize(new
+        {
+            type = "fog",
+            viewerTeam,
+            columns = _world.FogColumnCount,
+            rows = _world.FogRowCount,
+            cells = _world.EncodeFogOfWar(viewerTeam),
+        });
+        foreach (var subscription in CopyOfSubscriptions())
+            subscription.SetLatestFogFrame(frameJson);
+    }
+
     /// <summary>
     /// Tick thread: tells the clients why an order was dropped. Every subscriber gets it (there is one player; whose order it was is not tracked yet).
     /// </summary>
@@ -445,6 +471,9 @@ public sealed class SimulationService : ISimulationService, IDisposable
         string? _latestEconomyReportJson;
         long _latestEconomyReportNumber;
         long _handedOutEconomyReportNumber; // only the one reading thread touches this
+        string? _latestFogFrameJson;
+        long _latestFogFrameNumber;
+        long _handedOutFogFrameNumber;
 
         public Subscription(SimulationService owner) => _owner = owner;
 
@@ -461,6 +490,12 @@ public sealed class SimulationService : ISimulationService, IDisposable
             Interlocked.Increment(ref _latestEconomyReportNumber);
         }
 
+        public void SetLatestFogFrame(string frameJson)
+        {
+            Volatile.Write(ref _latestFogFrameJson, frameJson);
+            Interlocked.Increment(ref _latestFogFrameNumber);
+        }
+
         public bool TryDequeueNotification(out string notificationJson)
         {
             if (_rejections.TryDequeue(out var rejectionJson))
@@ -474,6 +509,14 @@ public sealed class SimulationService : ISimulationService, IDisposable
             {
                 _handedOutEconomyReportNumber = reportNumber;
                 notificationJson = Volatile.Read(ref _latestEconomyReportJson) ?? "";
+                return true;
+            }
+
+            long fogFrameNumber = Volatile.Read(ref _latestFogFrameNumber);
+            if (fogFrameNumber != _handedOutFogFrameNumber)
+            {
+                _handedOutFogFrameNumber = fogFrameNumber;
+                notificationJson = Volatile.Read(ref _latestFogFrameJson) ?? "";
                 return true;
             }
 

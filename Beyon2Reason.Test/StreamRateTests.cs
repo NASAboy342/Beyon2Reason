@@ -35,7 +35,7 @@ public class StreamRateTests
 
         using var webSocket = new ClientWebSocket();
         await webSocket.ConnectAsync(new Uri(baseUrl.Replace("http://", "ws://") + "/sim"), CancellationToken.None);
-        await webSocket.SendAsync(Encoding.UTF8.GetBytes("{\"type\":\"startGame\",\"opponentAi\":false}"), WebSocketMessageType.Text, true, CancellationToken.None);
+        await webSocket.SendAsync(Encoding.UTF8.GetBytes("{\"type\":\"startGame\",\"opponentAi\":false,\"fogOfWar\":false}"), WebSocketMessageType.Text, true, CancellationToken.None);
         await Task.Delay(300);
         await webSocket.SendAsync(Encoding.UTF8.GetBytes($"{{\"type\":\"spawnArmies\",\"count\":{unitsPerSide}}}"), WebSocketMessageType.Text, true, CancellationToken.None);
 

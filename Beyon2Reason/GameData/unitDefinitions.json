@@ -24,7 +24,8 @@
       "metalExtractor",
       "energyConverter",
       "vehiclePlant",
-      "nanoTurret"
+      "nanoTurret",
+      "radarTower"
     ],
     "weapons": [
       {
@@ -61,7 +62,9 @@
       "metalExtractor",
       "energyConverter",
       "vehiclePlant",
-      "nanoTurret"
+      "nanoTurret",
+      "radarTower",
+      "advancedVehiclePlant"
     ]
   },
   {
@@ -223,6 +226,118 @@
         "reloadSeconds": 3,
         "splashRadius": 60,
         "projectileSpeed": 350
+      }
+    ]
+  },
+  {
+    "identifier": "radarTower",
+    "name": "Radar Tower",
+    "techLevel": 1,
+    "kind": "building",
+    "health": 250,
+    "radius": 12,
+    "metalCost": 55,
+    "energyCost": 500,
+    "buildTime": 1500,
+    "sightRange": 200,
+    "radarRange": 1500,
+    "energyUpkeepPerSecond": 20
+  },
+  {
+    "identifier": "fusionReactor",
+    "name": "Fusion Reactor",
+    "techLevel": 2,
+    "kind": "building",
+    "health": 1700,
+    "radius": 28,
+    "metalCost": 1000,
+    "energyCost": 9000,
+    "buildTime": 16000,
+    "sightRange": 150,
+    "energyIncomePerSecond": 750
+  },
+  {
+    "identifier": "advancedMetalExtractor",
+    "name": "Advanced Metal Extractor",
+    "techLevel": 2,
+    "kind": "building",
+    "health": 900,
+    "radius": 20,
+    "metalCost": 620,
+    "energyCost": 7700,
+    "buildTime": 14900,
+    "sightRange": 120,
+    "energyUpkeepPerSecond": 20,
+    "metalStorage": 600,
+    "metalSpotMultiplier": 4
+  },
+  {
+    "identifier": "advancedVehiclePlant",
+    "name": "Advanced Vehicle Plant",
+    "techLevel": 2,
+    "kind": "factory",
+    "health": 3200,
+    "radius": 46,
+    "metalCost": 790,
+    "energyCost": 3200,
+    "buildTime": 12000,
+    "buildPower": 200,
+    "sightRange": 220,
+    "buildList": [
+      "advancedConstructionVehicle",
+      "heavyTank"
+    ]
+  },
+  {
+    "identifier": "advancedConstructionVehicle",
+    "name": "Advanced Construction Vehicle",
+    "techLevel": 2,
+    "kind": "constructor",
+    "health": 2000,
+    "speed": 45,
+    "turnRate": 2,
+    "radius": 18,
+    "metalCost": 400,
+    "energyCost": 5000,
+    "buildTime": 9000,
+    "buildPower": 180,
+    "buildRange": 160,
+    "sightRange": 360,
+    "energyIncomePerSecond": 12,
+    "metalStorage": 100,
+    "energyStorage": 100,
+    "buildList": [
+      "advancedMetalExtractor",
+      "fusionReactor",
+      "radarTower",
+      "solarCollector",
+      "windTurbine",
+      "energyConverter",
+      "nanoTurret",
+      "vehiclePlant"
+    ]
+  },
+  {
+    "identifier": "heavyTank",
+    "name": "Heavy Tank",
+    "techLevel": 2,
+    "kind": "combatUnit",
+    "health": 4200,
+    "speed": 38,
+    "turnRate": 1.6,
+    "radius": 18,
+    "metalCost": 480,
+    "energyCost": 6800,
+    "buildTime": 9500,
+    "sightRange": 380,
+    "weapons": [
+      {
+        "name": "Heavy cannon",
+        "damage": 260,
+        "range": 340,
+        "reloadSeconds": 1.6,
+        "splashRadius": 30,
+        "projectileSpeed": 600
       }
     ]
   }

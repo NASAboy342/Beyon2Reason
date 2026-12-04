@@ -143,4 +143,81 @@ public class AiPlayerTests
         Assert.That(again, Is.EqualTo(onOneThread));
         Assert.That(onOneThread.OrdersIssued, Is.GreaterThan(30));
     }
+
+    // ---- the second tier and the fog ----
+
+    [Test]
+    public void AfterEightMinutes_TheAiHasASecondTierFactoryAndARadar_AndAfterFifteenItFieldsHeavyTanks()
+    {
+        var (world, ai) = StartAiGame();
+
+        PlaySeconds(world, ai, 8 * 60);
+        // measured on a real run: advanced plant after about 6 minutes, advanced constructor after 7, radar tower after 4
+        Assert.That(CountOfType(world, 1, "advancedVehiclePlant"), Is.GreaterThanOrEqualTo(1));
+        Assert.That(CountOfType(world, 1, "radarTower"), Is.GreaterThanOrEqualTo(1));
+        Assert.That(CountOfType(world, 1, "advancedConstructionVehicle"), Is.GreaterThanOrEqualTo(1));
+
+        PlaySeconds(world, ai, 7 * 60);
+        // measured: 8 heavy tanks, 1 fusion reactor and 2 advanced extractors after 15 minutes
+        Assert.That(CountOfType(world, 1, "heavyTank"), Is.GreaterThanOrEqualTo(4));
+        Assert.That(CountOfType(world, 1, "fusionReactor"), Is.GreaterThanOrEqualTo(1));
+        Assert.That(CountOfType(world, 1, "advancedMetalExtractor"), Is.GreaterThanOrEqualTo(1));
+        Assert.That(ai.OrdersRejected, Is.LessThanOrEqualTo(Math.Max(3, ai.OrdersIssued / 20)));
+    }
+
+    static int CountOfType(SimulationWorld world, int team, string identifier) =>
+        Enumerable.Range(0, world.UnitCount).Count(unitIndex =>
+            world.IsAlive(unitIndex) && world.GetTeam(unitIndex) == team && world.GetBuildProgress(unitIndex) >= 1f && world.GetUnitTypeIndex(unitIndex) == TypeIndex(identifier));
+
+    [TestCase(true)]
+    [TestCase(false)]
+    public void TheAiSendsItsWave_AtTheEnemyCommanderOnlyWhenItCanSeeIt(bool fogIsOn)
+    {
+        var world = CreateWithCombat();
+        world.StartGame();
+        if (fogIsOn)
+            world.EnableFogOfWar(0);
+        world.IssueMoveOrder(new[] { 0 }, 2000f, 3500f); // the human Commander walks away from its start
+        Advance(world, 30 * 120); // it is far from everything of team 1 by now
+        for (int soldierNumber = 0; soldierNumber < 10; soldierNumber++)
+            world.AddUnit(TypeIndex("raider"), 1, 3600f + soldierNumber * 5f, 2200f);
+        var ai = new AiPlayer(1, Rules, Catalog, TicksPerSecond);
+        float commanderX = world.GetPositionX(0);
+        float commanderY = world.GetPositionY(0);
+        int soldierIndex = world.UnitCount - 1;
+
+        for (int tick = 0; tick < 3 * TicksPerSecond; tick++)
+        {
+            world.AdvanceOneTick(SecondsPerTick);
+            ai.Think(world);
+        }
+
+        Assert.That(world.GetOrderKind(soldierIndex), Is.EqualTo(OrderKind.Move));
+        if (fogIsOn)
+        {
+            var enemyStart = Rules.TeamStarts.Single(teamStart => teamStart.TeamIndex == 0);
+            Assert.That(world.GetOrderDestinationX(soldierIndex), Is.EqualTo(enemyStart.PositionX), "the AI cannot see the Commander: it goes to where the enemy started");
+            Assert.That(world.GetOrderDestinationY(soldierIndex), Is.EqualTo(enemyStart.PositionY));
+        }
+        else
+        {
+            Assert.That(world.GetOrderDestinationX(soldierIndex), Is.EqualTo(commanderX).Within(40f), "without fog it knows where the Commander is");
+            Assert.That(world.GetOrderDestinationY(soldierIndex), Is.EqualTo(commanderY).Within(40f));
+        }
+    }
+
+    [Test]
+    public void TwentyMinutesWithFogOn_TheWarKeepsGoingAndNothingIsRejected()
+    {
+        var world = CreateWithCombat();
+        world.StartGame();
+        world.EnableFogOfWar(0);
+        var ai = new AiPlayer(1, Rules, Catalog, TicksPerSecond);
+
+        PlaySeconds(world, ai, 20 * 60);
+
+        Assert.That(world.GetKillCount(0) + world.GetKillCount(1), Is.GreaterThan(5));
+        Assert.That(ai.OrdersRejected, Is.LessThanOrEqualTo(Math.Max(5, ai.OrdersIssued / 20)));
+        Assert.That(HasLivingCommander(world, 1) || world.IsRespawnPending(1), Is.True);
+    }
 }

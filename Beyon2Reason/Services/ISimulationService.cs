@@ -70,7 +70,8 @@ public interface ISimulationService
     /// </summary>
     /// <exception cref="InvalidOperationException">The unit definitions or the game rules are not available.</exception>
     /// <param name="opponentAi">An AI plays every team except team 0 (only team 1 today). False leaves it idle.</param>
-    void StartGame(bool opponentAi = true);
+    /// <param name="fogOfWar">The snapshot shows the world the way team 0 sees it (enemies out of sight and radar are left out). False shows everything.</param>
+    void StartGame(bool opponentAi = true, bool fogOfWar = true);
 
     /// <summary>
     /// Stress test: gives every team <paramref name="unitsPerTeam"/> units (a block on its own side) and sends the armies at each other.

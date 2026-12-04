@@ -134,7 +134,14 @@ public sealed partial class SimulationWorld
 
         if (unitDefinition.ConvertsEnergyToMetal is not null)
             (_convertersOfTeam[team] ??= new List<int>()).Add(unitIndex);
+
+        if (IsNanoTurret(unitDefinition))
+            _nanoTurrets.Add(unitIndex);
     }
+
+    /// <summary>A building that cannot build anything itself but has build power: it helps whatever is being built around it.</summary>
+    static bool IsNanoTurret(UnitDefinition unitDefinition) =>
+        unitDefinition.Kind == UnitKind.Building && unitDefinition.BuildPower > 0 && unitDefinition.BuildList.Count == 0;
 
     /// <summary>The opposite of <see cref="RegisterCompletedUnit"/>, for a unit that died: its income, upkeep and storage no longer count.</summary>
     void UnregisterCompletedUnit(int unitIndex)
@@ -156,6 +163,8 @@ public sealed partial class SimulationWorld
         }
 
         _convertersOfTeam[team]?.Remove(unitIndex);
+        if (IsNanoTurret(unitDefinition))
+            _nanoTurrets.Remove(unitIndex);
         FreeMetalSpotOf(unitIndex);
     }
 

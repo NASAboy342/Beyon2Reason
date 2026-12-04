@@ -78,7 +78,7 @@ public class SimulationGameModeTests
         using var subscription = service.Subscribe();
         await WaitForSnapshotAsync(service, header => header.UnitCount == 300u);
 
-        service.StartGame(opponentAi: false);
+        service.StartGame(opponentAi: false, fogOfWar: false);
         var (header, metaWords) = await WaitForSnapshotAsync(service, snapshotHeader => snapshotHeader.UnitCount == 2u);
 
         Assert.That(header.UnitCount, Is.EqualTo(2u));
@@ -92,7 +92,7 @@ public class SimulationGameModeTests
     {
         using var service = CreateService(demoUnitCount: 300);
         using var subscription = service.Subscribe();
-        service.StartGame(opponentAi: false);
+        service.StartGame(opponentAi: false, fogOfWar: false);
         await WaitForSnapshotAsync(service, header => header.UnitCount == 2u);
 
         service.StopGame();
@@ -107,7 +107,7 @@ public class SimulationGameModeTests
         using var service = CreateService();
         using var subscription = service.Subscribe();
 
-        service.StartGame(opponentAi: false);
+        service.StartGame(opponentAi: false, fogOfWar: false);
         var exception = Assert.Throws<InvalidOperationException>(() => service.SetUnitCount(100));
         service.StopGame();
         service.SetUnitCount(100);
@@ -121,7 +121,7 @@ public class SimulationGameModeTests
     {
         using var service = CreateService();
         using var subscription = service.Subscribe();
-        service.StartGame(opponentAi: false);
+        service.StartGame(opponentAi: false, fogOfWar: false);
         await WaitForSnapshotAsync(service, header => header.UnitCount == 2u);
         service.BuildStructure(new[] { 0 }, "solarCollector", 540f, 2048f);
         await WaitForSnapshotAsync(service, header => header.UnitCount == 3u);
@@ -140,7 +140,7 @@ public class SimulationGameModeTests
         using var service = CreateService();
         using var subscription = service.Subscribe();
 
-        service.StartGame(opponentAi: false);
+        service.StartGame(opponentAi: false, fogOfWar: false);
         var report = await WaitForNotificationAsync(subscription, "economy");
 
         var teams = (JArray)report["teams"]!;
@@ -171,7 +171,7 @@ public class SimulationGameModeTests
     {
         using var service = CreateService();
         using var subscription = service.Subscribe();
-        service.StartGame(opponentAi: false);
+        service.StartGame(opponentAi: false, fogOfWar: false);
         await WaitForNotificationAsync(subscription, "economy");
         service.Pause();
         await Task.Delay(400); // the pause is applied and the last report that was published is waiting
@@ -189,7 +189,7 @@ public class SimulationGameModeTests
     {
         using var service = CreateService();
         using var subscription = service.Subscribe();
-        service.StartGame(opponentAi: false);
+        service.StartGame(opponentAi: false, fogOfWar: false);
         await WaitForSnapshotAsync(service, header => header.UnitCount == 2u);
 
         service.BuildStructure(new[] { 0 }, "metalExtractor", 2000f, 100f);
@@ -206,7 +206,7 @@ public class SimulationGameModeTests
     {
         using var service = CreateService();
         using var subscription = service.Subscribe();
-        service.StartGame(opponentAi: false);
+        service.StartGame(opponentAi: false, fogOfWar: false);
         await WaitForSnapshotAsync(service, header => header.UnitCount == 2u);
 
         switch (command)
@@ -226,7 +226,7 @@ public class SimulationGameModeTests
     {
         using var service = CreateService();
         using var subscription = service.Subscribe();
-        service.StartGame(opponentAi: false);
+        service.StartGame(opponentAi: false, fogOfWar: false);
         await WaitForSnapshotAsync(service, header => header.UnitCount == 2u);
 
         service.BuildStructure(new[] { 0 }, "solarCollector", 540f, 2048f);
@@ -244,7 +244,7 @@ public class SimulationGameModeTests
         using var service = CreateService();
         using var firstSubscription = service.Subscribe();
         using var secondSubscription = service.Subscribe();
-        service.StartGame(opponentAi: false);
+        service.StartGame(opponentAi: false, fogOfWar: false);
         await WaitForSnapshotAsync(service, header => header.UnitCount == 2u);
 
         service.BuildStructure(new[] { 0 }, "metalExtractor", 2000f, 100f);
@@ -258,7 +258,7 @@ public class SimulationGameModeTests
     {
         using var service = CreateService();
         using var subscription = service.Subscribe();
-        service.StartGame(opponentAi: false);
+        service.StartGame(opponentAi: false, fogOfWar: false);
         await WaitForSnapshotAsync(service, header => header.UnitCount == 2u);
         service.Pause();
         for (int attempt = 0; attempt < 80; attempt++)
@@ -320,7 +320,7 @@ public class SimulationGameModeTests
     {
         using var service = CreateService();
         using var subscription = service.Subscribe();
-        service.StartGame(opponentAi: false);
+        service.StartGame(opponentAi: false, fogOfWar: false);
         await WaitForSnapshotAsync(service, header => header.UnitCount == 2u);
 
         await Task.Delay(3000);
@@ -334,7 +334,7 @@ public class SimulationGameModeTests
     {
         using var service = CreateService();
         using var subscription = service.Subscribe();
-        service.StartGame(opponentAi: false);
+        service.StartGame(opponentAi: false, fogOfWar: false);
         await WaitForSnapshotAsync(service, header => header.UnitCount == 2u);
 
         service.Reset();
@@ -350,7 +350,7 @@ public class SimulationGameModeTests
         using var service = CreateService();
         using var subscription = service.Subscribe();
 
-        service.StartGame(opponentAi: false);
+        service.StartGame(opponentAi: false, fogOfWar: false);
         var report = await WaitForNotificationAsync(subscription, "economy");
 
         var team = report["teams"]![0]!;
@@ -375,7 +375,7 @@ public class SimulationGameModeTests
     public void SpawnArmies_WithACountOutsideTheLimits_ThrowsArgumentException(int unitsPerTeam)
     {
         using var service = CreateService();
-        service.StartGame(opponentAi: false);
+        service.StartGame(opponentAi: false, fogOfWar: false);
 
         Assert.Throws<ArgumentException>(() => service.SpawnArmies(unitsPerTeam));
     }
@@ -385,7 +385,7 @@ public class SimulationGameModeTests
     {
         using var service = CreateService();
         using var subscription = service.Subscribe();
-        service.StartGame(opponentAi: false);
+        service.StartGame(opponentAi: false, fogOfWar: false);
         await WaitForSnapshotAsync(service, header => header.UnitCount == 2u);
 
         service.SpawnArmies(1000);
@@ -393,5 +393,55 @@ public class SimulationGameModeTests
         var (header, metaWords) = await WaitForSnapshotAsync(service, snapshotHeader => snapshotHeader.UnitCount == 2002u);
         Assert.That(header.UnitCount, Is.EqualTo(2002u));
         Assert.That(metaWords.Count(meta => SnapshotLayout.TeamOf(meta) == 0u), Is.EqualTo(1001));
+    }
+
+    // ---- fog of war ----
+
+    [Test]
+    public async Task WithFogOn_TheEnemyCommanderIsHiddenAndAFogFrameArrives()
+    {
+        using var service = CreateService();
+        using var subscription = service.Subscribe();
+
+        service.StartGame(opponentAi: false, fogOfWar: true);
+
+        var (_, metaWords) = await WaitForSnapshotAsync(service, header => header.UnitCount == 2u);
+        Assert.That(SnapshotLayout.IsHidden(metaWords[0]), Is.False, "your own Commander");
+        Assert.That(SnapshotLayout.IsHidden(metaWords[1]), Is.True, "the other one is far away");
+        var fogFrame = await WaitForNotificationAsync(subscription, "fog");
+        Assert.That((int)fogFrame["viewerTeam"]!, Is.EqualTo(0));
+        Assert.That((int)fogFrame["columns"]!, Is.EqualTo(128));
+        Assert.That((int)fogFrame["rows"]!, Is.EqualTo(128));
+        Assert.That(Convert.FromBase64String((string)fogFrame["cells"]!), Has.Length.EqualTo(128 * 128 / 4));
+    }
+
+    [Test]
+    public async Task WithFogOff_NothingIsHidden_AndNoFogFrameIsSent()
+    {
+        using var service = CreateService();
+        using var subscription = service.Subscribe();
+
+        service.StartGame(opponentAi: false, fogOfWar: false);
+
+        var (_, metaWords) = await WaitForSnapshotAsync(service, header => header.UnitCount == 2u);
+        Assert.That(metaWords.Any(SnapshotLayout.IsHidden), Is.False);
+        await Task.Delay(1500);
+        while (subscription.TryDequeueNotification(out string notificationJson))
+            Assert.That((string?)JObject.Parse(notificationJson)["type"], Is.Not.EqualTo("fog"));
+    }
+
+    [Test]
+    public async Task ANewGame_KeepsTheFogSetting()
+    {
+        using var service = CreateService();
+        using var subscription = service.Subscribe();
+        service.StartGame(opponentAi: false, fogOfWar: false);
+        await WaitForSnapshotAsync(service, header => header.UnitCount == 2u);
+
+        service.Reset();
+        await Task.Delay(800);
+
+        var (_, metaWords) = await WaitForSnapshotAsync(service, header => header.UnitCount == 2u);
+        Assert.That(metaWords.Any(SnapshotLayout.IsHidden), Is.False);
     }
 }

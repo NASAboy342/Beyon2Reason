@@ -194,4 +194,47 @@ public class SimulationBenchmark
                 $"+ projectiles {Average(timings.Projectiles),5:F2} + deaths {Average(timings.Deaths),4:F2} + endless {Average(timings.EndlessLoop),4:F2}; snapshot {snapshotMilliseconds[30],5:F2} ms, {snapshotBuffer.Length / 1024.0 / 1024.0,5:F1} MB = {snapshotBuffer.Length * 30 / 1024.0 / 1024.0,6:F0} MB/s");
         }
     }
+
+    /// <summary>
+    /// What fog of war costs: two armies march at each other (spawnArmies), once without and once with fog. Prints the average tick
+    /// (with the part that is the visibility update) and the snapshot time, ticks 300 to 360 (the armies are close to meeting).
+    /// </summary>
+    [TestCase(5_000)]
+    [TestCase(20_000)]
+    [TestCase(50_000)]
+    public void FogOfWarCost(int unitsPerSide)
+    {
+        var catalog = UnitDefinitionCatalog.LoadFromFile(GameDataPaths.UnitDefinitionsFilePath());
+        var rules = GameRulesService.LoadFromFile(GameDataPaths.GameRulesFilePath(), catalog).Rules;
+
+        foreach (bool fogIsOn in new[] { false, true })
+        {
+            var world = new SimulationWorld(1, 0, 4096f, 4096f, Environment.ProcessorCount, catalog, IdleBehavior.Stand, rules, combatEnabled: true);
+            world.SpawnArmies(unitsPerSide, 1);
+            if (fogIsOn)
+                world.EnableFogOfWar(0);
+            var snapshotBuffer = new byte[SnapshotLayout.TotalSizeInBytes(world.UnitCount)];
+            for (int tickIndex = 0; tickIndex < 300; tickIndex++)
+                world.AdvanceOneTick(SecondsPerTick);
+
+            var timings = new TickPhaseTimings();
+            world.Timings = timings;
+            double snapshotMilliseconds = 0;
+            double wholeTickMilliseconds = 0;
+            for (int tickIndex = 0; tickIndex < 60; tickIndex++)
+            {
+                long start = Stopwatch.GetTimestamp();
+                world.AdvanceOneTick(SecondsPerTick);
+                long afterTick = Stopwatch.GetTimestamp();
+                world.WriteSnapshot(snapshotBuffer, 0, SimulationFlags.None, 30);
+                long afterSnapshot = Stopwatch.GetTimestamp();
+                wholeTickMilliseconds += (afterTick - start) * 1000.0 / Stopwatch.Frequency;
+                snapshotMilliseconds += (afterSnapshot - afterTick) * 1000.0 / Stopwatch.Frequency;
+            }
+            world.Timings = null;
+
+            TestContext.Progress.WriteLine(
+                $"{unitsPerSide * 2,7:N0} units, fog {(fogIsOn ? "on " : "off")}: tick {wholeTickMilliseconds / 60,6:F2} ms (of it the visibility update {timings.AverageMilliseconds(timings.FogOfWar),5:F2} ms), snapshot {snapshotMilliseconds / 60,5:F2} ms");
+        }
+    }
 }

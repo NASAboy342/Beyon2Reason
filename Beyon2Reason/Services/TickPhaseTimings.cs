@@ -19,12 +19,13 @@ public sealed class TickPhaseTimings
     public long Projectiles;
     public long Deaths;
     public long EndlessLoop;
+    public long FogOfWar;
     public int TickCount;
 
     public void Reset()
     {
         SpatialGridBuild = Separation = Movement = EconomyAndConstruction = 0;
-        TargetGridBuild = TargetSearch = Firing = Projectiles = Deaths = EndlessLoop = 0;
+        TargetGridBuild = TargetSearch = Firing = Projectiles = Deaths = EndlessLoop = FogOfWar = 0;
         TickCount = 0;
     }
 

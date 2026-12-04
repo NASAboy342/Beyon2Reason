@@ -19,9 +19,9 @@ public class ShippedGameDataTests
     }
 
     [Test]
-    public void UnitDefinitions_HaveTheEleven_StarterTypes()
+    public void UnitDefinitions_HaveTheSeventeenTypes_ElevenStarterOnesAndSixOfTheSecondTier()
     {
-        Assert.That(_unitDefinitionCatalog.Count, Is.EqualTo(11));
+        Assert.That(_unitDefinitionCatalog.Count, Is.EqualTo(17));
         Assert.That(_unitDefinitionCatalog.GetByIndex(0).Kind, Is.EqualTo(UnitKind.Commander));
     }
 
