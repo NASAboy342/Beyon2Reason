@@ -6,3 +6,6 @@ export function formatCount(n: number): string {
   if (n >= 1000 && n % 1000 === 0) return `${n / 1000}k`
   return String(n)
 }
+
+/** Units per side for the stress-test armies of the game. */
+export const ARMY_PRESETS = [1_000, 5_000, 20_000, 50_000]

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { assistCommand, buildCommand, moveCommand, produceCommand } from '../orders'
+import { assistCommand, buildCommand, moveCommand, produceCommand, spawnArmiesCommand } from '../orders'
 
 describe('order commands (the exact JSON the backend expects)', () => {
   it('move', () => {
@@ -18,5 +18,9 @@ describe('order commands (the exact JSON the backend expects)', () => {
 
   it('produce', () => {
     expect(JSON.parse(JSON.stringify(produceCommand(5, 'raider', 5)))).toEqual({ type: 'produce', factoryIndex: 5, unitTypeIdentifier: 'raider', count: 5 })
+  })
+
+  it('spawnArmies', () => {
+    expect(JSON.parse(JSON.stringify(spawnArmiesCommand(20000)))).toEqual({ type: 'spawnArmies', count: 20000 })
   })
 })

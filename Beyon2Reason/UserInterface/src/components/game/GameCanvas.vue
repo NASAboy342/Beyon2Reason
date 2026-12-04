@@ -42,6 +42,7 @@ const MAXIMUM_TYPES = 32
 const KEY_PAN_PIXELS_PER_SECOND = 700
 const CLICK_PIXELS = 4
 const MARKER_MILLISECONDS = 1200
+const DAMAGE_BARS_MINIMUM_ZOOM = 0.2
 
 const canvas = ref<HTMLCanvasElement | null>(null)
 const overlay = ref<HTMLCanvasElement | null>(null)
@@ -322,13 +323,15 @@ function drawMetalSpots(context: CanvasRenderingContext2D) {
 function drawBarsAndRings(context: CanvasRenderingContext2D) {
   const f32 = interp.f32
   const u32 = interp.u32
+  // Zoomed far out (tens of thousands of units on screen) a damage bar is a smudge and thousands of them cost frame time: only sites and selected units keep theirs.
+  const showDamageBars = camera.zoom >= DAMAGE_BARS_MINIMUM_ZOOM
   for (let index = 0; index < drawnCount; index++) {
     const meta = u32[index * UNIT_WORDS + 2]!
     if (metaIsDead(meta)) continue
     const selectedNow = selectedSet.has(index)
     const isSite = metaIsSite(meta)
     const fraction = metaFraction(meta)
-    if (!selectedNow && !isSite && fraction >= 1) continue
+    if (!selectedNow && !isSite && (fraction >= 1 || !showDamageBars)) continue
 
     const screen = worldToScreen(camera, f32[index * UNIT_WORDS]!, f32[index * UNIT_WORDS + 1]!, viewW, viewH)
     if (screen.x < -30 || screen.y < -30 || screen.x > viewW + 30 || screen.y > viewH + 30) continue

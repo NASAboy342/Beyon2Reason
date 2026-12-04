@@ -24,3 +24,6 @@ export const produceCommand = (factoryIndex: number, unitTypeIdentifier: string,
   unitTypeIdentifier,
   count,
 })
+
+/** The stress test: `unitsPerTeam` units for every team, marching at each other. */
+export const spawnArmiesCommand = (unitsPerTeam: number): SimCommand => ({ type: 'spawnArmies', count: unitsPerTeam })

@@ -10,6 +10,7 @@ import ResourceBar from '@/components/game/ResourceBar.vue'
 import CommandPanel from '@/components/game/CommandPanel.vue'
 import MiniMap from '@/components/game/MiniMap.vue'
 import { LOCAL_TEAM } from '@/helpers/gameTypes'
+import { ARMY_PRESETS, formatCount } from '@/helpers/presets'
 import { combineSelection } from '@/helpers/selection'
 import { unitIcon } from '@/helpers/unitIcons'
 import { useRoute } from 'vue-router'
@@ -20,6 +21,7 @@ import { useSimStore, type SimStatus } from '@/stores/sim'
 const sim = useSimStore()
 const game = useGameStore()
 const route = useRoute()
+const numbers = new Intl.NumberFormat('en-US')
 const menu = useContextMenu()
 const canvas = ref<InstanceType<typeof GameCanvas> | null>(null)
 let refreshTimer: ReturnType<typeof setInterval> | null = null
@@ -114,6 +116,13 @@ function menuItems(x: number, y: number, siteIndex: number): MenuItem[] {
       separatorBefore: position === 0,
       run: () => game.produce(definition, 1),
     })),
+    ...ARMY_PRESETS.map((unitsPerTeam, position) => ({
+      id: `armies-${unitsPerTeam}`,
+      label: `Stress test: ${formatCount(unitsPerTeam)} units per side`,
+      icon: 'flame',
+      separatorBefore: position === 0,
+      run: () => game.spawnArmies(unitsPerTeam),
+    })),
     { id: 'pause', label: sim.paused ? 'Resume' : 'Pause', icon: sim.paused ? 'play' : 'pause', shortcut: 'P', separatorBefore: true, run: () => sim.togglePause() },
     { id: 'fit', label: 'Fit view', icon: 'maximize', shortcut: 'F', run: fit },
     { id: 'clear', label: 'Clear selection', icon: 'x', shortcut: 'Esc', disabled: !hasSelection.value, run: () => game.clearSelection() },
@@ -136,7 +145,21 @@ function openMenu(event: MouseEvent, x: number, y: number, siteIndex: number) {
         <AppIcon :name="statusMeta.icon" :size="12" :class="statusMeta.icon === 'loader' ? 'animate-spin' : ''" />
         {{ statusMeta.label }}
       </span>
-      <div class="ml-auto flex items-center gap-2">
+      <div class="ml-auto flex flex-wrap items-center gap-2">
+        <div class="flex items-center gap-1.5" role="group" aria-label="Stress test: units per side" data-testid="armies-group">
+          <button
+            v-for="unitsPerTeam in ARMY_PRESETS"
+            :key="unitsPerTeam"
+            type="button"
+            :data-testid="`armies-${unitsPerTeam}`"
+            class="inline-flex items-center gap-1.5 rounded-lg border border-control-border bg-surface px-2.5 py-1.5 text-[12px] font-semibold text-text-secondary hover:bg-surface-hover"
+            :title="`Stress test: ${numbers.format(unitsPerTeam)} units for each side march at each other`"
+            @click="game.spawnArmies(unitsPerTeam)"
+          >
+            <AppIcon name="flame" :size="13" />
+            {{ formatCount(unitsPerTeam) }}
+          </button>
+        </div>
         <button
           type="button"
           data-testid="game-pause"
@@ -249,6 +272,25 @@ function openMenu(event: MouseEvent, x: number, y: number, siteIndex: number) {
             The rival Commander fell: it returns in {{ formatSeconds(rivalRespawn) }}
           </p>
         </div>
+
+        <!-- Decorative: it never takes pointer events. The same numbers as the Simulation view: how the whole stack copes. -->
+        <dl
+          class="pointer-events-none absolute left-3 top-3 m-0 grid grid-cols-[auto_auto] gap-x-4 gap-y-0.5 rounded-lg border border-border bg-surface/85 px-3 py-2 text-[12px] shadow-card backdrop-blur"
+          data-testid="game-stats"
+        >
+          <dt class="flex items-center gap-1.5 text-muted"><AppIcon name="layers" :size="12" /> Units</dt>
+          <dd class="m-0 text-right font-semibold tabular-nums" data-testid="game-stat-units">{{ numbers.format(sim.count) }}</dd>
+          <dt class="flex items-center gap-1.5 text-muted"><AppIcon name="clock" :size="12" /> Server tick</dt>
+          <dd class="m-0 text-right font-semibold tabular-nums" :class="sim.budgetPct > 100 ? 'text-danger' : ''" data-testid="game-stat-tick-ms">{{ sim.serverTickMs.toFixed(2) }} ms</dd>
+          <dt class="flex items-center gap-1.5 text-muted"><AppIcon name="percent" :size="12" /> Of budget</dt>
+          <dd class="m-0 text-right font-semibold tabular-nums" :class="sim.budgetPct > 100 ? 'text-danger' : ''" data-testid="game-stat-budget">{{ sim.budgetPct.toFixed(0) }}%</dd>
+          <dt class="flex items-center gap-1.5 text-muted"><AppIcon name="activity" :size="12" /> Snapshots</dt>
+          <dd class="m-0 text-right font-semibold tabular-nums" data-testid="game-stat-snapshots">{{ sim.snapshotsPerSec.toFixed(0) }}/s</dd>
+          <dt class="flex items-center gap-1.5 text-muted"><AppIcon name="download" :size="12" /> Data</dt>
+          <dd class="m-0 text-right font-semibold tabular-nums" data-testid="game-stat-mbps">{{ sim.mbPerSec.toFixed(1) }} MB/s</dd>
+          <dt class="flex items-center gap-1.5 text-muted"><AppIcon name="zap" :size="12" /> Render</dt>
+          <dd class="m-0 text-right font-semibold tabular-nums" data-testid="game-stat-fps">{{ sim.fps.toFixed(0) }} fps</dd>
+        </dl>
 
         <p
           v-if="game.toast"

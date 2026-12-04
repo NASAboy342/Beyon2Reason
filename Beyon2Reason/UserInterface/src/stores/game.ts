@@ -5,7 +5,7 @@ import { useSimStore } from '@/stores/sim'
 import { LOCAL_TEAM, type GameRulesDto, type UnitDefinitionDto } from '@/helpers/gameTypes'
 import { EMPTY_SELECTION, makeSelection, pruneSelection, type Selection, type UnitBuffer } from '@/helpers/selection'
 import { firstFactoryIndex, productionOptionsOf, structuresBuildableBy, summarizeSelection, type SelectionLine } from '@/helpers/buildMenu'
-import { assistCommand, buildCommand, moveCommand, produceCommand } from '@/helpers/orders'
+import { assistCommand, buildCommand, moveCommand, produceCommand, spawnArmiesCommand } from '@/helpers/orders'
 import { teamEconomy } from '@/helpers/economy'
 
 const TOAST_MILLISECONDS = 4000
@@ -122,9 +122,12 @@ export const useGameStore = defineStore('game', () => {
     return sim.send(produceCommand(factoryIndex.value, definition.identifier, count))
   }
 
+  /** Stress test: both sides get this many units and march at each other. */
+  const spawnArmies = (unitsPerTeam: number): boolean => sim.send(spawnArmiesCommand(unitsPerTeam))
+
   return {
     definitions, rules, loadError, selection, summary, placing, moveMode, toast,
     radiusOfType, buildOptions, factoryIndex, productionOptions, myEconomy, rivalEconomy,
-    load, showToast, cancelModes, clearSelection, select, refresh, startPlacing, startMoveMode, moveSelectedTo, buildAt, assist, produce,
+    load, showToast, cancelModes, clearSelection, select, refresh, startPlacing, startMoveMode, moveSelectedTo, buildAt, assist, produce, spawnArmies,
   }
 })

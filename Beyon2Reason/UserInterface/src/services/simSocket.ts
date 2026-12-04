@@ -16,6 +16,7 @@ export type SimCommand =
   | { type: 'build'; unitIndices?: number[]; unitTypeIdentifier: string; destinationX: number; destinationY: number }
   | { type: 'assist'; unitIndices?: number[]; targetUnitIndex: number }
   | { type: 'produce'; factoryIndex: number; unitTypeIdentifier: string; count: number }
+  | { type: 'spawnArmies'; count: number }
 
 export interface SimSocketHandlers {
   onBinary: (buffer: ArrayBuffer) => void

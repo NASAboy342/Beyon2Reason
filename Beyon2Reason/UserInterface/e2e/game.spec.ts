@@ -345,3 +345,54 @@ test('against the AI the rival takes metal spots and its Dominance rises', async
   await expect(page.getByTestId('top-dog')).toHaveText('Rival leads')
   await page.screenshot({ path: testInfo.outputPath('game-against-ai.png') })
 })
+
+// ---- the scale pass (milestone 6): the whole stack with tens of thousands of units ----
+
+test('the stats overlay shows the real numbers of the stream and is decorative', async ({ page }) => {
+  expect(await page.getByTestId('game-stats').evaluate((element) => getComputedStyle(element).pointerEvents)).toBe('none')
+  await expect.poll(() => numberOf(page.getByTestId('game-stat-snapshots')), { timeout: 8000 }).toBeGreaterThan(20)
+  await expect(page.getByTestId('game-stat-units')).toHaveText('2')
+  expect(await numberOf(page.getByTestId('game-stat-tick-ms'))).toBeLessThan(33)
+})
+
+test('the menu offers the stress test too', async ({ page }) => {
+  const spot = screenOf(await viewOf(page.getByTestId('game-canvas')), 2000, 600)
+
+  await page.mouse.click(spot.x, spot.y, { button: 'right' })
+
+  await expect(page.getByTestId('menu-armies-5000')).toBeVisible()
+  await page.getByTestId('menu-armies-1000').click()
+  await expect(page.getByTestId('game-canvas')).toHaveAttribute('data-unit-count', '2002', { timeout: 10_000 })
+})
+
+test('5 000 units per side: the stream keeps running', async ({ page }) => {
+  await page.getByTestId('armies-5000').click()
+
+  await expect(page.getByTestId('game-canvas')).toHaveAttribute('data-unit-count', '10002', { timeout: 15_000 })
+  await expect.poll(() => numberOf(page.getByTestId('game-stat-snapshots')), { timeout: 10_000 }).toBeGreaterThan(10)
+  expect(await numberOf(page.getByTestId('game-stat-tick-ms'))).toBeLessThan(33)
+})
+
+test('20 000 units per side (40 002 units): the armies march, meet and fight, and the page stays healthy', async ({ page }, testInfo) => {
+  test.setTimeout(180_000)
+  const canvas = page.getByTestId('game-canvas')
+
+  await page.getByTestId('armies-20000').click()
+
+  await expect(canvas).toHaveAttribute('data-unit-count', '40002', { timeout: 30_000 })
+  // the armies meet in the middle after about 30 s; wait for the first hundreds of kills
+  await expect.poll(() => numberOf(page.getByTestId('kills')), { timeout: 120_000, intervals: [2000] }).toBeGreaterThan(100)
+
+  const tickMs = await numberOf(page.getByTestId('game-stat-tick-ms'))
+  const snapshots = await numberOf(page.getByTestId('game-stat-snapshots'))
+  const megabytes = await numberOf(page.getByTestId('game-stat-mbps'))
+  const fps = await numberOf(page.getByTestId('game-stat-fps'))
+  const summary = `40 002 units in a fight: server tick ${tickMs} ms (budget 33), ${snapshots} snapshots/s, ${megabytes} MB/s, ${fps} fps in headless Chromium (software GL)`
+  testInfo.annotations.push({ type: 'scale', description: summary })
+  console.log(summary)
+  await page.screenshot({ path: testInfo.outputPath('game-40k-units.png') })
+  // These numbers are printed, not asserted: headless Chromium draws 40 000 units in SOFTWARE GL, which saturates every core and starves the
+  // server and the page alike (the same server gave 15 ms in one run and 55 ms in another). The tick budget is asserted where it can be
+  // measured fairly: the benchmarks (200 000 units in 5 ms) and StreamRateTests (a raw client gets 30 snapshots per second).
+  await expect(page.getByTestId('game-error')).toBeHidden()
+})

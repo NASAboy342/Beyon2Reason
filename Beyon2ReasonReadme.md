@@ -23,13 +23,27 @@ The Debug backend binds 8000 (or `BEYON2REASON_PORT`) if free, else up to 5 rand
 The chosen port is written to `<temp>/beyon2reason-api-port`; the Vite proxy reads it per request.
 
 ## Using the app
-- **Game** (sidebar): a playable 2D war on a 4096×4096 map. You are the blue Commander at the left edge, the red Commander on the right is idle (an AI comes later). Gather metal (extractors on the amber diamonds) and energy (solar, wind), build a vehicle plant and an army. **Select**: drag a box (Shift adds) or click. **Orders**: with units selected press **M** and click the ground, or right-click the map and choose *Move here*. **Build**: select the Commander or a Construction Vehicle, click a structure in the panel (cost shown), click the map to place it (Esc cancels); several builders can help with *Assist construction* (right-click the building site). **Produce**: select a Vehicle Plant and queue units (×1, ×5). **View**: wheel zooms, W A S D / arrows / middle-drag pan, F fits, the minimap moves the view. The bar on top shows metal, energy (with income per second), **Dominance** (yours against the rival's; it rises with the metal spots you hold and what you destroy, and decays) and kills; when an order is refused a message says why. There is no winning and no game over: when a Commander dies it returns after 20 s (its team loses part of its stock and Dominance, the killer is paid a bounty), and a side with nothing left returns at a fallback position with a small kit. An **AI opponent** plays the right side: it builds an economy and a vehicle plant, makes an army and sends waves at your Commander. *Opponent: AI / Idle* switches it (new game); *New game* starts again.
+- **Game** (sidebar): a playable 2D war on a 4096×4096 map. You are the blue Commander at the left edge, the red Commander on the right is idle (an AI comes later). Gather metal (extractors on the amber diamonds) and energy (solar, wind), build a vehicle plant and an army. **Select**: drag a box (Shift adds) or click. **Orders**: with units selected press **M** and click the ground, or right-click the map and choose *Move here*. **Build**: select the Commander or a Construction Vehicle, click a structure in the panel (cost shown), click the map to place it (Esc cancels); several builders can help with *Assist construction* (right-click the building site). **Produce**: select a Vehicle Plant and queue units (×1, ×5). **View**: wheel zooms, W A S D / arrows / middle-drag pan, F fits, the minimap moves the view. The bar on top shows metal, energy (with income per second), **Dominance** (yours against the rival's; it rises with the metal spots you hold and what you destroy, and decays) and kills; when an order is refused a message says why. There is no winning and no game over: when a Commander dies it returns after 20 s (its team loses part of its stock and Dominance, the killer is paid a bounty), and a side with nothing left returns at a fallback position with a small kit. An **AI opponent** plays the right side: it builds an economy and a vehicle plant, makes an army and sends waves at your Commander. *Opponent: AI / Idle* switches it (new game); *New game* starts again. **Stress test**: the flame buttons (1k … 50k) put that many units on each side and send them at each other; the overlay on the map shows the server tick time, the share of the 33 ms budget, snapshots per second, data rate and render fps, so you can see how far your machine gets (the server alone does 200 000 units fighting in about 5 ms per tick, see below).
 - **Simulation** (sidebar): live view of the C# simulation. Choose how many units (1k–1M), Pause/Resume, Reset, Fit view. Drag to pan, scroll to zoom. With the canvas focused: Space or Enter pause/resume, R reset, F fit. Right-click the canvas for the same actions.
 - The overlay shows the server tick time and how much of the 33 ms tick budget it uses (red above 100 %), snapshots per second, data rate and render fps.
 - The simulation only runs while the Simulation or Game view is open (it sleeps when nobody is watching). Opening the Game starts a new game; opening the Simulation goes back to the wandering demo.
 
 ## Benchmark (no UI)
-`dotnet test -c Release --filter "Category=Benchmark" --logger "console;verbosity=detailed"` prints the tick time for 10k … 1M units, on 1 thread and on all cores. Use Release: Debug numbers are 3–4× worse.
+`dotnet test -c Release --filter "Category=Benchmark" --logger "console;verbosity=detailed"` prints the tick time for 10k … 1M units, on 1 thread and on all cores. Use Release: Debug numbers are 3–4× worse. `GameScaleTickBreakdown` shows where a tick goes for two mixed armies fighting with everything on.
+
+Measured on an 11-core Apple M3 Pro (Release, median or average tick; the budget at 30 Hz is 33.3 ms):
+
+| Load | 1 thread | 11 cores |
+|---|---|---|
+| Game fight (economy, combat, endless loop), 20 000 units | 0.6 ms | 0.6 ms |
+| … 50 000 units | 1.7 ms | 0.8 ms |
+| … 100 000 units | 6.2 ms | 2.0 ms |
+| … 200 000 units | 25.8 ms | 5.2 ms |
+| Wandering stress test, 100 000 units | 11.5 ms | 2.5 ms |
+| … 500 000 units | 156 ms | 24 ms |
+| … 1 000 000 units | 534 ms | 73 ms |
+
+A snapshot of 200 000 units is 2.3 MB (69 MB/s at 30 Hz); a plain WebSocket client keeps getting 30 snapshots per second with 40 000 units fighting (`StreamRateTests`). What the *browser* adds (drawing) depends on your GPU: use the overlay in the Game view. Headless Chromium in the tests draws in software and is much slower than a real window.
 
 ## Stop locally
 Use the `stop-test` skill. Ports: 5173, 8000 (or the one in `<temp>/beyon2reason-api-port`). Process match: `bin/Debug/net8.0/Beyon2Reason`.
