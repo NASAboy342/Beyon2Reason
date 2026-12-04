@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Runtime.InteropServices;
 using Beyon2Reason.Enums;
 using Beyon2Reason.Helper;
@@ -139,25 +140,52 @@ public sealed partial class SimulationWorld
         _velocityY[unitIndex] = MathF.Sin(angle) * speed;
     }
 
+    /// <summary>When set, every tick adds how long its phases took (for benchmarks). Null (the default) measures nothing.</summary>
+    public TickPhaseTimings? Timings { get; set; }
+
+    /// <summary>The Stopwatch ticks since <paramref name="mark"/>; moves the mark to now.</summary>
+    static long TakeMark(ref long mark)
+    {
+        long now = Stopwatch.GetTimestamp();
+        long elapsed = now - mark;
+        mark = now;
+        return elapsed;
+    }
+
     /// <summary>Moves the world forward by one tick.</summary>
     public void AdvanceOneTick(float secondsPerTick)
     {
         _secondsPerTick = secondsPerTick;
         int chunkCount = (UnitCount + UnitsPerChunk - 1) / UnitsPerChunk;
 
-        _spatialGrid.Build(_positionX, _positionY, UnitCount, _deadUnitCount > 0 ? _isAlive : null); // one thread: counting sort
-        Parallel.For(0, chunkCount, _parallelOptions, _computeSeparationForOneChunk);       // reads positions, writes separation
+        var timings = Timings;
+        long mark = timings is null ? 0 : Stopwatch.GetTimestamp();
+
+        _spatialGrid.Build(_positionX, _positionY, UnitCount, _deadUnitCount > 0 ? _isAlive : null); // counting sort
+        if (timings is not null) timings.SpatialGridBuild += TakeMark(ref mark);
+        int separationChunkCount = (_spatialGrid.SortedUnitCount + UnitsPerChunk - 1) / UnitsPerChunk; // the units that are in the grid, in cell order
+        Parallel.For(0, separationChunkCount, _parallelOptions, _computeSeparationForOneChunk);       // reads positions, writes separation
+        if (timings is not null) timings.Separation += TakeMark(ref mark);
         Parallel.For(0, chunkCount, _parallelOptions, _moveUnitsOfOneChunk);                // writes positions
+        if (timings is not null) timings.Movement += TakeMark(ref mark);
         AdvanceEconomyAndConstruction(secondsPerTick);                                      // one thread: income, building, production
+        if (timings is not null) timings.EconomyAndConstruction += TakeMark(ref mark);
         AdvanceCombat(secondsPerTick);                                                      // targets (parallel), shots, projectiles, deaths (serial)
+        mark = timings is null ? 0 : Stopwatch.GetTimestamp();
         AdvanceEndlessLoop(secondsPerTick);                                                 // Dominance, Commander respawn
+        if (timings is not null)
+        {
+            timings.EndlessLoop += TakeMark(ref mark);
+            timings.TickCount++;
+        }
         TickNumber++;
     }
 
     void ComputeSeparationForChunk(int chunkIndex)
     {
-        int firstUnitIndex = chunkIndex * UnitsPerChunk;
-        int endUnitIndex = Math.Min(UnitCount, firstUnitIndex + UnitsPerChunk);
+        // A chunk is a run of the cell-sorted unit list, not of unit indices: neighbours then sit close together in memory.
+        int firstOrderIndex = chunkIndex * UnitsPerChunk;
+        int endOrderIndex = Math.Min(_spatialGrid.SortedUnitCount, firstOrderIndex + UnitsPerChunk);
         var positionX = _positionX;
         var positionY = _positionY;
         var separationVelocityX = _separationVelocityX;
@@ -175,15 +203,9 @@ public sealed partial class SimulationWorld
         int rowCount = _spatialGrid.RowCount;
         const float squaredRadius = SeparationRadius * SeparationRadius;
 
-        for (int unitIndex = firstUnitIndex; unitIndex < endUnitIndex; unitIndex++)
+        for (int orderIndex = firstOrderIndex; orderIndex < endOrderIndex; orderIndex++)
         {
-            if (checkAlive && isAlive[unitIndex] == 0)
-            {
-                separationVelocityX[unitIndex] = 0;
-                separationVelocityY[unitIndex] = 0;
-                touchesSettledUnitOfUnit[unitIndex] = 0;
-                continue; // a dead slot neither pushes nor is pushed
-            }
+            int unitIndex = unitIndicesSortedByCell[orderIndex];
 
             float ownPositionX = positionX[unitIndex];
             float ownPositionY = positionY[unitIndex];

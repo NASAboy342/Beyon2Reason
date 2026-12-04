@@ -358,4 +358,40 @@ public class SimulationGameModeTests
         Assert.That((double)team["respawnSecondsLeft"]!, Is.EqualTo(0));
         Assert.That((int)team["metalSpotsHeld"]!, Is.EqualTo(0));
     }
+
+    // ---- spawnArmies (the stress test) ----
+
+    [Test]
+    public void SpawnArmies_WithoutAGame_ThrowsInvalidOperationException()
+    {
+        using var service = CreateService();
+
+        Assert.Throws<InvalidOperationException>(() => service.SpawnArmies(100));
+    }
+
+    [TestCase(0)]
+    [TestCase(-5)]
+    [TestCase(5001)] // two teams: 10 002 units would be above the maximum of 5000
+    public void SpawnArmies_WithACountOutsideTheLimits_ThrowsArgumentException(int unitsPerTeam)
+    {
+        using var service = CreateService();
+        service.StartGame(opponentAi: false);
+
+        Assert.Throws<ArgumentException>(() => service.SpawnArmies(unitsPerTeam));
+    }
+
+    [Test]
+    public async Task SpawnArmies_PutsTheArmiesInTheSnapshots()
+    {
+        using var service = CreateService();
+        using var subscription = service.Subscribe();
+        service.StartGame(opponentAi: false);
+        await WaitForSnapshotAsync(service, header => header.UnitCount == 2u);
+
+        service.SpawnArmies(1000);
+
+        var (header, metaWords) = await WaitForSnapshotAsync(service, snapshotHeader => snapshotHeader.UnitCount == 2002u);
+        Assert.That(header.UnitCount, Is.EqualTo(2002u));
+        Assert.That(metaWords.Count(meta => SnapshotLayout.TeamOf(meta) == 0u), Is.EqualTo(1001));
+    }
 }

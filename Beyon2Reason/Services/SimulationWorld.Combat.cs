@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using Beyon2Reason.Models;
 
 namespace Beyon2Reason.Services;
@@ -72,6 +73,15 @@ public sealed partial class SimulationWorld
 
     Projectile[] _projectiles = new Projectile[256];
     int _projectileCount;
+
+    /// <summary>
+    /// The most projectiles in the air at once. A shot that would be one more is not fired (its reload still counts), so a huge
+    /// battle cannot grow this list, and the serial projectile pass, without limit.
+    /// </summary>
+    public int MaximumProjectileCount { get; set; } = 200_000;
+
+    /// <summary>How many shots were dropped because of <see cref="MaximumProjectileCount"/>.</summary>
+    public long DroppedShotCount { get; private set; }
 
     float _wreckMetalFraction;
     readonly float[] _wreckPositionX = new float[MaximumWreckCount];
@@ -167,19 +177,30 @@ public sealed partial class SimulationWorld
         if (!_combatEnabled)
             return;
 
+        var timings = Timings;
+        long mark = timings is null ? 0 : Stopwatch.GetTimestamp();
+
         if (TickNumber % TicksBetweenTargetGridRebuilds == 0)
-            _targetGrid!.Build(_positionX, _positionY, UnitCount, _deadUnitCount > 0 ? _isAlive : null);
+            _targetGrid!.Build(_positionX, _positionY, UnitCount, _deadUnitCount > 0 ? _isAlive : null, _team);
+        if (timings is not null) timings.TargetGridBuild += TakeMark(ref mark);
 
         int chunkCount = (UnitCount + UnitsPerChunk - 1) / UnitsPerChunk;
         Parallel.For(0, chunkCount, _parallelOptions, _acquireTargetsOfOneChunk);
+        if (timings is not null) timings.TargetSearch += TakeMark(ref mark);
         FireWeapons();
+        if (timings is not null) timings.Firing += TakeMark(ref mark);
         AdvanceProjectiles(secondsPerTick);
+        if (timings is not null) timings.Projectiles += TakeMark(ref mark);
         KillTheUnitsAtZeroHealth();
+        if (timings is not null) timings.Deaths += TakeMark(ref mark);
     }
 
     /// <summary>Parallel pass: reload countdown and target search. Only the unit's own entries are written.</summary>
     void AcquireTargetsInChunk(int chunkIndex)
     {
+        // Tried and dropped: walking this pass in the cell order of the coarse grid (like the separation pass) did not make it faster
+        // (35.5 ms either way at 200 000 units on one thread: the cost is the scan itself, not cache misses), and units born since the last
+        // grid rebuild were skipped. Plain index order it is.
         int firstUnitIndex = chunkIndex * UnitsPerChunk;
         int endUnitIndex = Math.Min(UnitCount, firstUnitIndex + UnitsPerChunk);
         float secondsPerTick = _secondsPerTick;
@@ -242,6 +263,10 @@ public sealed partial class SimulationWorld
 
         float bestSquaredDistance = range * range;
         int bestUnitIndex = NoTarget;
+        var sortedTeam = grid.SortedTeam;
+        var sortedPositionX = grid.SortedPositionX;
+        var sortedPositionY = grid.SortedPositionY;
+        var unitIndices = grid.UnitIndicesSortedByCell;
 
         for (int ring = 0; ring <= largestRing; ring++)
         {
@@ -260,17 +285,22 @@ public sealed partial class SimulationWorld
                     int cellIndex = row * grid.ColumnCount + column;
                     for (int sortedIndex = grid.CellStartOffsets[cellIndex]; sortedIndex < grid.CellStartOffsets[cellIndex + 1]; sortedIndex++)
                     {
-                        int otherUnitIndex = grid.UnitIndicesSortedByCell[sortedIndex];
-                        if (otherUnitIndex >= UnitCount || _isAlive[otherUnitIndex] == 0 || _team[otherUnitIndex] == ownTeam)
+                        // The cheap tests use the sorted copies (position and team as of the last grid build, read in a row);
+                        // only a unit that would become the new best is looked at in the per-unit arrays.
+                        if (sortedTeam[sortedIndex] == ownTeam)
                             continue;
 
-                        float offsetX = _positionX[otherUnitIndex] - ownPositionX;
-                        float offsetY = _positionY[otherUnitIndex] - ownPositionY;
+                        float offsetX = sortedPositionX[sortedIndex] - ownPositionX;
+                        float offsetY = sortedPositionY[sortedIndex] - ownPositionY;
                         float squaredDistance = offsetX * offsetX + offsetY * offsetY;
                         if (squaredDistance > bestSquaredDistance)
                             continue;
+
+                        int otherUnitIndex = unitIndices[sortedIndex];
                         if (bestUnitIndex != NoTarget && squaredDistance == bestSquaredDistance && otherUnitIndex > bestUnitIndex)
                             continue;
+                        if (otherUnitIndex >= UnitCount || _isAlive[otherUnitIndex] == 0 || _team[otherUnitIndex] == ownTeam)
+                            continue; // dead (or the slot was reused) since the grid was built
 
                         bestSquaredDistance = squaredDistance;
                         bestUnitIndex = otherUnitIndex;
@@ -309,6 +339,11 @@ public sealed partial class SimulationWorld
 
     void SpawnProjectile(int shooterIndex, int typeIndex)
     {
+        if (_projectileCount >= MaximumProjectileCount)
+        {
+            DroppedShotCount++;
+            return;
+        }
         if (_projectileCount == _projectiles.Length)
             Array.Resize(ref _projectiles, _projectiles.Length * 2);
 

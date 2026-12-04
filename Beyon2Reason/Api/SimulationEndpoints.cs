@@ -160,6 +160,11 @@ public static class SimulationEndpoints
                 case "startgame":
                     service.StartGame(command.OpponentAi ?? true);
                     return null;
+                case "spawnarmies":
+                    if (command.Count is null)
+                        return "spawnArmies needs a count (units per team).";
+                    service.SpawnArmies(command.Count.Value);
+                    return null;
                 case "stopgame":
                     service.StopGame();
                     return null;

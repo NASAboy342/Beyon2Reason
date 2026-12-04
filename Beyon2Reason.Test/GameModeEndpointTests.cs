@@ -183,4 +183,31 @@ public class GameModeEndpointTests
         Assert.That(team["respawnSecondsLeft"], Is.Not.Null);
         Assert.That(team["metalSpotsHeld"], Is.Not.Null);
     }
+
+    [Test]
+    public async Task SpawnArmies_OverTheSocket_WorksInAGame_AndNeedsACount()
+    {
+        using var webSocket = await ConnectAsync();
+        await SendTextAsync(webSocket, "{\"type\":\"startGame\",\"opponentAi\":false}");
+        await WaitForUnitCountAsync(webSocket, 2u);
+
+        await SendTextAsync(webSocket, "{\"type\":\"spawnArmies\"}");
+        var error = await ReceiveTextFrameOfTypeAsync(webSocket, "error");
+        await SendTextAsync(webSocket, "{\"type\":\"spawnArmies\",\"count\":300}");
+
+        Assert.That((string?)error["message"], Does.Contain("count"));
+        await WaitForUnitCountAsync(webSocket, 602u);
+    }
+
+    [Test]
+    public async Task SpawnArmies_WithoutAGame_GetsAnErrorFrame()
+    {
+        using var webSocket = await ConnectAsync();
+        await WaitForUnitCountAsync(webSocket, 200u);
+
+        await SendTextAsync(webSocket, "{\"type\":\"spawnArmies\",\"count\":10}");
+
+        var error = await ReceiveTextFrameOfTypeAsync(webSocket, "error");
+        Assert.That((string?)error["message"], Does.Contain("Start a game first"));
+    }
 }

@@ -180,6 +180,22 @@ public sealed class SimulationService : ISimulationService, IDisposable
         });
     }
 
+    public void SpawnArmies(int unitsPerTeam)
+    {
+        if (!_isGameMode)
+            throw new InvalidOperationException("Start a game first.");
+        int teamCount = _gameRules?.TeamStarts.Count ?? 0;
+        if (unitsPerTeam < 1 || (long)unitsPerTeam * teamCount > _options.MaximumUnitCount)
+            throw new ArgumentException($"Units per team must be between 1 and {(teamCount == 0 ? 0 : _options.MaximumUnitCount / teamCount)}.");
+
+        uint seed = _currentSeed;
+        _pendingCommands.Enqueue(() =>
+        {
+            if (_worldIsAGame)
+                _world.SpawnArmies(unitsPerTeam, seed);
+        });
+    }
+
     public void StopGame()
     {
         if (!_isGameMode)

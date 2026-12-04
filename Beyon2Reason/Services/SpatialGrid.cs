@@ -11,7 +11,19 @@ public sealed class SpatialGrid
     public int RowCount { get; }
     public float CellSize { get; }
     public int[] CellStartOffsets { get; }
+
+    /// <summary>How many units the last <see cref="Build"/> put in the grid (dead slots are left out).</summary>
+    public int SortedUnitCount => CellStartOffsets[CellStartOffsets.Length - 1];
     public int[] UnitIndicesSortedByCell = Array.Empty<int>();
+
+    /// <summary>
+    /// Only filled when <see cref="Build"/> got the teams: the position and team of every unit in the same cell-sorted order, as they
+    /// were when the grid was built. A search over a cell then reads these arrays one after the other instead of jumping through the
+    /// per-unit arrays.
+    /// </summary>
+    public float[] SortedPositionX = Array.Empty<float>();
+    public float[] SortedPositionY = Array.Empty<float>();
+    public byte[] SortedTeam = Array.Empty<byte>();
     public int[] CellIndexOfUnit = Array.Empty<int>();
 
     readonly float _inverseCellSize;
@@ -36,12 +48,19 @@ public sealed class SpatialGrid
     }
 
     /// <param name="isAlive">When given, units whose entry is 0 are left out of the grid (dead slots).</param>
-    public void Build(float[] positionsX, float[] positionsY, int unitCount, byte[]? isAlive = null)
+    /// <param name="teams">When given, the sorted copies of position and team are filled too (used by the target search).</param>
+    public void Build(float[] positionsX, float[] positionsY, int unitCount, byte[]? isAlive = null, byte[]? teams = null)
     {
         if (UnitIndicesSortedByCell.Length < unitCount)
         {
             UnitIndicesSortedByCell = new int[unitCount];
             CellIndexOfUnit = new int[unitCount];
+            if (teams is not null)
+            {
+                SortedPositionX = new float[unitCount];
+                SortedPositionY = new float[unitCount];
+                SortedTeam = new byte[unitCount];
+            }
         }
 
         Array.Clear(CellStartOffsets);
@@ -71,7 +90,14 @@ public sealed class SpatialGrid
             if (isAlive is not null && isAlive[unitIndex] == 0)
                 continue;
 
-            unitIndicesSortedByCell[_nextFreeSlotInCell[cellIndexOfUnit[unitIndex]]++] = unitIndex;
+            int slot = _nextFreeSlotInCell[cellIndexOfUnit[unitIndex]]++;
+            unitIndicesSortedByCell[slot] = unitIndex;
+            if (teams is not null)
+            {
+                SortedPositionX[slot] = positionsX[unitIndex];
+                SortedPositionY[slot] = positionsY[unitIndex];
+                SortedTeam[slot] = teams[unitIndex];
+            }
         }
     }
 }

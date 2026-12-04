@@ -1,6 +1,6 @@
 # Beyon2Reason — game plan (2D, inspired by Beyond All Reason)
 
-Status: M0 to M5 done (a playable endless war against an AI); M6 (scale pass) next. Written 2026-12-03.
+Status: M0 to M5 done; M6 (scale pass): backend measured and optimized, UI stress buttons and stats in progress. Written 2026-12-03.
 
 ## 0. Design pillar: war without reason
 

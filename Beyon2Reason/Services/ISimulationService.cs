@@ -72,6 +72,14 @@ public interface ISimulationService
     /// <param name="opponentAi">An AI plays every team except team 0 (only team 1 today). False leaves it idle.</param>
     void StartGame(bool opponentAi = true);
 
+    /// <summary>
+    /// Stress test: gives every team <paramref name="unitsPerTeam"/> units (a block on its own side) and sends the armies at each other.
+    /// Only while a game runs.
+    /// </summary>
+    /// <exception cref="ArgumentException">The count is below 1 or would take the world above the maximum unit count.</exception>
+    /// <exception cref="InvalidOperationException">No game is running.</exception>
+    void SpawnArmies(int unitsPerTeam);
+
     /// <summary>Goes back to the wandering demo world. Does nothing when no game is running.</summary>
     void StopGame();
 

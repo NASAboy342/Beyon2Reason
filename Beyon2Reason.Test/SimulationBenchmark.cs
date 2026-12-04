@@ -141,4 +141,57 @@ public class SimulationBenchmark
                 $"{unitCount - world.DeadUnitCount:N0} alive, {world.ProjectileCount:N0} projectiles in the air");
         }
     }
+
+    /// <summary>
+    /// A realistic game load: two armies (60% raiders, 25% assault tanks, 15% artillery) mixed in one area, all fighting, with the
+    /// whole game on (economy, endless loop). Prints where the tick goes (average of ticks 150 to 210 of the fight) and the snapshot cost.
+    /// </summary>
+    [TestCase(20_000)]
+    [TestCase(50_000)]
+    [TestCase(100_000)]
+    [TestCase(200_000)]
+    public void GameScaleTickBreakdown(int unitCount)
+    {
+        var catalog = UnitDefinitionCatalog.LoadFromFile(GameDataPaths.UnitDefinitionsFilePath());
+        var rules = GameRulesService.LoadFromFile(GameDataPaths.GameRulesFilePath(), catalog).Rules;
+        int[] typeIndexes = { catalog.GetIndexOfIdentifier("raider"), catalog.GetIndexOfIdentifier("assaultTank"), catalog.GetIndexOfIdentifier("artilleryTank") };
+        float areaSide = Math.Min(4095f, MathF.Sqrt(unitCount * 600f));
+
+        foreach (int threadCount in new[] { 1, Environment.ProcessorCount })
+        {
+            var world = new SimulationWorld(1, 0, 4096f, 4096f, threadCount, catalog, IdleBehavior.Stand, rules, combatEnabled: true);
+            var random = new Random(5);
+            for (int unitIndex = 0; unitIndex < unitCount; unitIndex++)
+            {
+                double roll = random.NextDouble();
+                int typeIndex = roll < 0.6 ? typeIndexes[0] : roll < 0.85 ? typeIndexes[1] : typeIndexes[2];
+                world.AddUnit(typeIndex, unitIndex % 2, 2048f - areaSide / 2 + (float)random.NextDouble() * areaSide, 2048f - areaSide / 2 + (float)random.NextDouble() * areaSide);
+            }
+            var snapshotBuffer = new byte[SnapshotLayout.TotalSizeInBytes(world.UnitCount)];
+
+            for (int tickIndex = 0; tickIndex < 150; tickIndex++)
+                world.AdvanceOneTick(SecondsPerTick);
+
+            var timings = new TickPhaseTimings();
+            world.Timings = timings;
+            var snapshotMilliseconds = new double[60];
+            for (int tickIndex = 0; tickIndex < 60; tickIndex++)
+            {
+                world.AdvanceOneTick(SecondsPerTick);
+                long snapshotStart = Stopwatch.GetTimestamp();
+                world.WriteSnapshot(snapshotBuffer, 0, SimulationFlags.None, 30);
+                snapshotMilliseconds[tickIndex] = (Stopwatch.GetTimestamp() - snapshotStart) * 1000.0 / Stopwatch.Frequency;
+            }
+            world.Timings = null;
+            Array.Sort(snapshotMilliseconds);
+
+            double Average(long phase) => timings.AverageMilliseconds(phase);
+            double total = Average(timings.SpatialGridBuild) + Average(timings.Separation) + Average(timings.Movement) + Average(timings.EconomyAndConstruction)
+                + Average(timings.TargetGridBuild) + Average(timings.TargetSearch) + Average(timings.Firing) + Average(timings.Projectiles) + Average(timings.Deaths) + Average(timings.EndlessLoop);
+            TestContext.Progress.WriteLine(
+                $"{unitCount,9:N0} units ({world.UnitCount - world.DeadUnitCount:N0} alive), {threadCount,2} thread(s): tick {total,6:F2} ms = grid {Average(timings.SpatialGridBuild),5:F2} + separation {Average(timings.Separation),5:F2} + move {Average(timings.Movement),5:F2} " +
+                $"+ economy {Average(timings.EconomyAndConstruction),4:F2} + target grid {Average(timings.TargetGridBuild),4:F2} + target search {Average(timings.TargetSearch),5:F2} + firing {Average(timings.Firing),5:F2} " +
+                $"+ projectiles {Average(timings.Projectiles),5:F2} + deaths {Average(timings.Deaths),4:F2} + endless {Average(timings.EndlessLoop),4:F2}; snapshot {snapshotMilliseconds[30],5:F2} ms, {snapshotBuffer.Length / 1024.0 / 1024.0,5:F1} MB = {snapshotBuffer.Length * 30 / 1024.0 / 1024.0,6:F0} MB/s");
+        }
+    }
 }
