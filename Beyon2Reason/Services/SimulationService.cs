@@ -15,11 +15,16 @@ namespace Beyon2Reason.Services;
 public sealed class SimulationService : ISimulationService, IDisposable
 {
     const int SnapshotRingSize = 4;
+    const int TicksBetweenEconomyReports = 8;
+    const int MaximumQueuedRejectionsPerSubscription = 50;
 
     readonly SimulationOptions _options;
     readonly IUnitDefinitionCatalog? _unitDefinitionCatalog;
-    readonly bool _hasGameRules;
-    readonly SimulationWorld _world;
+    readonly GameRules? _gameRules;
+    SimulationWorld _world;
+    readonly List<Subscription> _subscriptions = new();
+    readonly object _subscriptionsLock = new();
+    volatile bool _isGameMode;
     readonly Thread _tickThread;
     readonly ConcurrentQueue<Action> _pendingCommands = new();
     readonly ManualResetEventSlim _wakeSignal = new(false);
@@ -43,24 +48,44 @@ public sealed class SimulationService : ISimulationService, IDisposable
     {
         _options = options;
         _unitDefinitionCatalog = unitDefinitionCatalog;
-        _hasGameRules = gameRulesService is not null;
+        _gameRules = gameRulesService?.Rules;
         _currentSeed = options.Seed;
-        _world = new SimulationWorld(
-            _currentSeed,
-            Math.Clamp(options.InitialUnitCount, 0, options.MaximumUnitCount),
-            options.WorldSize,
-            options.WorldSize,
-            options.MaximumDegreeOfParallelism,
-            unitDefinitionCatalog,
-            options.IdleBehavior,
-            gameRulesService?.Rules,
-            options.CombatEnabled);
+        _world = CreateDemoWorld();
 
         for (int slotIndex = 0; slotIndex < SnapshotRingSize; slotIndex++)
             _snapshotRing[slotIndex] = new SnapshotSlot();
 
         _tickThread = new Thread(RunTickLoop) { IsBackground = true, Name = "beyon2reason-simulation" };
         _tickThread.Start();
+    }
+
+    /// <summary>The wandering stress-test world the UI demo uses.</summary>
+    SimulationWorld CreateDemoWorld() => new(
+        _currentSeed,
+        Math.Clamp(_options.InitialUnitCount, 0, _options.MaximumUnitCount),
+        _options.WorldSize,
+        _options.WorldSize,
+        _options.MaximumDegreeOfParallelism,
+        _unitDefinitionCatalog,
+        _options.IdleBehavior,
+        _gameRules,
+        _options.CombatEnabled);
+
+    /// <summary>An empty world in game mode: units stand still, armed units shoot, and the economy runs.</summary>
+    SimulationWorld CreateGameWorld()
+    {
+        var gameWorld = new SimulationWorld(
+            _currentSeed,
+            0,
+            _options.WorldSize,
+            _options.WorldSize,
+            _options.MaximumDegreeOfParallelism,
+            _unitDefinitionCatalog,
+            IdleBehavior.Stand,
+            _gameRules,
+            combatEnabled: true);
+        gameWorld.StartGame();
+        return gameWorld;
     }
 
     public SimulationInformation GetInformation() => new(
@@ -72,23 +97,38 @@ public sealed class SimulationService : ISimulationService, IDisposable
         SnapshotLayout.HeaderBytes,
         SnapshotLayout.UnitBytes);
 
-    public IDisposable Subscribe()
+    public ISimulationSubscription Subscribe()
     {
+        var subscription = new Subscription(this);
+        lock (_subscriptionsLock)
+            _subscriptions.Add(subscription);
+
         bool isFirstSubscriber = Interlocked.Increment(ref _subscriberCount) == 1;
         if (isFirstSubscriber)
             _wakeSignal.Set();
-        return new Subscription(this);
+        return subscription;
     }
 
-    void Unsubscribe()
+    void Unsubscribe(Subscription subscription)
     {
+        lock (_subscriptionsLock)
+            _subscriptions.Remove(subscription);
+
         bool wasLastSubscriber = Interlocked.Decrement(ref _subscriberCount) == 0;
         if (wasLastSubscriber)
             _wakeSignal.Reset();
     }
 
+    Subscription[] CopyOfSubscriptions()
+    {
+        lock (_subscriptionsLock)
+            return _subscriptions.ToArray();
+    }
+
     public void SetUnitCount(int unitCount)
     {
+        if (_isGameMode)
+            throw new InvalidOperationException("A game is running. Stop the game first.");
         if (unitCount < 0 || unitCount > _options.MaximumUnitCount)
             throw new ArgumentException($"count must be between 0 and {_options.MaximumUnitCount}.");
 
@@ -103,15 +143,27 @@ public sealed class SimulationService : ISimulationService, IDisposable
             throw new ArgumentException("A unit index cannot be negative.");
 
         int[]? copiedUnitIndices = unitIndices?.ToArray(); // the caller may reuse its list before the tick thread gets to it
-        _pendingCommands.Enqueue(() => _world.IssueMoveOrder(copiedUnitIndices, destinationX, destinationY));
+        _pendingCommands.Enqueue(() =>
+        {
+            int unitsOrdered = _world.IssueMoveOrder(copiedUnitIndices, destinationX, destinationY);
+            if (unitsOrdered == 0)
+                PublishRejection("move", OrderRejection.NoUnitCanMove);
+        });
     }
 
     public void StartGame()
     {
-        if (_unitDefinitionCatalog is null || !_hasGameRules)
+        if (_unitDefinitionCatalog is null || _gameRules is null)
             throw new InvalidOperationException("Starting a game needs the unit definitions and the game rules.");
 
-        _pendingCommands.Enqueue(() => _world.StartGame());
+        _isGameMode = true; // at once, so a setCount that follows is already refused
+        _pendingCommands.Enqueue(() => _world = CreateGameWorld());
+    }
+
+    public void StopGame()
+    {
+        _isGameMode = false;
+        _pendingCommands.Enqueue(() => _world = CreateDemoWorld());
     }
 
     public void BuildStructure(IReadOnlyList<int>? builderIndices, string unitTypeIdentifier, float positionX, float positionY)
@@ -121,7 +173,7 @@ public sealed class SimulationService : ISimulationService, IDisposable
             throw new ArgumentException($"The position must be inside the world (0 to {_options.WorldSize}).");
         int[]? copiedBuilderIndices = CopyIndices(builderIndices);
 
-        _pendingCommands.Enqueue(() => _world.TryIssueBuildOrder(copiedBuilderIndices, unitTypeIndex, positionX, positionY, out _));
+        _pendingCommands.Enqueue(() => PublishRejection("build", _world.TryIssueBuildOrder(copiedBuilderIndices, unitTypeIndex, positionX, positionY, out _)));
     }
 
     public void AssistConstruction(IReadOnlyList<int>? builderIndices, int targetUnitIndex)
@@ -130,7 +182,7 @@ public sealed class SimulationService : ISimulationService, IDisposable
             throw new ArgumentException("The target unit index cannot be negative.");
         int[]? copiedBuilderIndices = CopyIndices(builderIndices);
 
-        _pendingCommands.Enqueue(() => _world.TryIssueAssistOrder(copiedBuilderIndices, targetUnitIndex));
+        _pendingCommands.Enqueue(() => PublishRejection("assist", _world.TryIssueAssistOrder(copiedBuilderIndices, targetUnitIndex)));
     }
 
     public void QueueProduction(int factoryIndex, string unitTypeIdentifier, int count)
@@ -141,7 +193,7 @@ public sealed class SimulationService : ISimulationService, IDisposable
         if (count < 1)
             throw new ArgumentException("The count must be at least 1.");
 
-        _pendingCommands.Enqueue(() => _world.TryEnqueueProduction(factoryIndex, unitTypeIndex, count));
+        _pendingCommands.Enqueue(() => PublishRejection("produce", _world.TryEnqueueProduction(factoryIndex, unitTypeIndex, count)));
     }
 
     int ResolveUnitTypeIndex(string unitTypeIdentifier)
@@ -166,7 +218,10 @@ public sealed class SimulationService : ISimulationService, IDisposable
     public void Reset() => _pendingCommands.Enqueue(() =>
     {
         _currentSeed++;
-        _world.Reset(_currentSeed);
+        if (_isGameMode)
+            _world = CreateGameWorld(); // a new game
+        else
+            _world.Reset(_currentSeed);
     });
 
     public Task WaitForSnapshotAsync(long afterSequenceNumber, CancellationToken cancellationToken)
@@ -234,6 +289,8 @@ public sealed class SimulationService : ISimulationService, IDisposable
 
             if (worldAdvanced || _hasUnpublishedChange)
                 PublishSnapshot();
+            if (_isGameMode && (_hasUnpublishedChange || (worldAdvanced && _world.TickNumber % TicksBetweenEconomyReports == 0)))
+                PublishEconomyReport();
             _hasUnpublishedChange = false;
 
             long tickDurationInStopwatchTicks = Stopwatch.GetTimestamp() - tickStartTimestamp;
@@ -301,6 +358,29 @@ public sealed class SimulationService : ISimulationService, IDisposable
         completedSignal.TrySetResult();
     }
 
+    /// <summary>Tick thread: the economy of every team, as the latest report of every subscription (a newer one replaces an unread one).</summary>
+    void PublishEconomyReport()
+    {
+        var reports = _world.GetTeamEconomyReports(_gameRules?.TeamStarts.Count ?? 0);
+        string reportJson = JsonHelper.Serialize(new { type = "economy", tick = _world.TickNumber, teams = reports });
+        foreach (var subscription in CopyOfSubscriptions())
+            subscription.SetLatestEconomyReport(reportJson);
+    }
+
+    /// <summary>
+    /// Tick thread: tells the clients why an order was dropped. Every subscriber gets it (there is one player; whose order it was is not tracked yet).
+    /// </summary>
+    void PublishRejection(string commandName, OrderRejection rejection)
+    {
+        if (rejection == OrderRejection.None)
+            return;
+
+        string reason = char.ToLowerInvariant(rejection.ToString()[0]) + rejection.ToString()[1..];
+        string rejectionJson = JsonHelper.Serialize(new { type = "orderRejected", command = commandName, reason });
+        foreach (var subscription in CopyOfSubscriptions())
+            subscription.EnqueueRejection(rejectionJson, MaximumQueuedRejectionsPerSubscription);
+    }
+
     static TaskCompletionSource CreateSignal() => new(TaskCreationOptions.RunContinuationsAsynchronously);
 
     public void Dispose()
@@ -312,12 +392,49 @@ public sealed class SimulationService : ISimulationService, IDisposable
         _wakeSignal.Dispose();
     }
 
-    sealed class Subscription : IDisposable
+    sealed class Subscription : ISimulationSubscription
     {
         SimulationService? _owner;
+        readonly ConcurrentQueue<string> _rejections = new();
+        string? _latestEconomyReportJson;
+        long _latestEconomyReportNumber;
+        long _handedOutEconomyReportNumber; // only the one reading thread touches this
 
         public Subscription(SimulationService owner) => _owner = owner;
 
-        public void Dispose() => Interlocked.Exchange(ref _owner, null)?.Unsubscribe();
+        public void EnqueueRejection(string rejectionJson, int maximumQueued)
+        {
+            while (_rejections.Count >= maximumQueued)
+                _rejections.TryDequeue(out _); // the oldest one is the least interesting
+            _rejections.Enqueue(rejectionJson);
+        }
+
+        public void SetLatestEconomyReport(string reportJson)
+        {
+            Volatile.Write(ref _latestEconomyReportJson, reportJson);
+            Interlocked.Increment(ref _latestEconomyReportNumber);
+        }
+
+        public bool TryDequeueNotification(out string notificationJson)
+        {
+            if (_rejections.TryDequeue(out var rejectionJson))
+            {
+                notificationJson = rejectionJson;
+                return true;
+            }
+
+            long reportNumber = Volatile.Read(ref _latestEconomyReportNumber);
+            if (reportNumber != _handedOutEconomyReportNumber)
+            {
+                _handedOutEconomyReportNumber = reportNumber;
+                notificationJson = Volatile.Read(ref _latestEconomyReportJson) ?? "";
+                return true;
+            }
+
+            notificationJson = "";
+            return false;
+        }
+
+        public void Dispose() => Interlocked.Exchange(ref _owner, null)?.Unsubscribe(this);
     }
 }

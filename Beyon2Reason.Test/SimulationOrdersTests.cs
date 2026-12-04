@@ -74,9 +74,9 @@ public class SimulationOrdersTests
 
         var unitRecords = MemoryMarshal.Cast<byte, UnitRecord>(buffer.AsSpan(SnapshotLayout.HeaderBytes));
         Assert.That(unitRecords[0].TeamAndSpareBits & 0xFF, Is.EqualTo(2u));
-        Assert.That(unitRecords[0].TeamAndSpareBits >> SnapshotLayout.UnitTypeShift, Is.EqualTo((uint)RaiderTypeIndex));
+        Assert.That(SnapshotLayout.UnitTypeOf(unitRecords[0].TeamAndSpareBits), Is.EqualTo((uint)RaiderTypeIndex));
         Assert.That(unitRecords[1].TeamAndSpareBits & 0xFF, Is.EqualTo(1u));
-        Assert.That(unitRecords[1].TeamAndSpareBits >> SnapshotLayout.UnitTypeShift, Is.EqualTo((uint)SolarCollectorTypeIndex));
+        Assert.That(SnapshotLayout.UnitTypeOf(unitRecords[1].TeamAndSpareBits), Is.EqualTo((uint)SolarCollectorTypeIndex));
     }
 
     [Test]

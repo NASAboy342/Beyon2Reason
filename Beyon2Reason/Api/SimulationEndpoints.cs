@@ -39,7 +39,7 @@ public static class SimulationEndpoints
         // A WebSocket allows only one send at a time: snapshots and error messages share one lock.
         var sendLock = new SemaphoreSlim(1, 1);
 
-        var sendTask = SendSnapshotsAsync(webSocket, service, sendLock, cancellationSource.Token);
+        var sendTask = SendSnapshotsAsync(webSocket, service, subscription, sendLock, cancellationSource.Token);
         var receiveTask = ReceiveCommandsAsync(webSocket, service, sendLock, cancellationSource.Token);
 
         await Task.WhenAny(sendTask, receiveTask);
@@ -55,13 +55,21 @@ public static class SimulationEndpoints
         }
     }
 
-    static async Task SendSnapshotsAsync(WebSocket webSocket, ISimulationService service, SemaphoreSlim sendLock, CancellationToken cancellationToken)
+    static async Task SendSnapshotsAsync(
+        WebSocket webSocket,
+        ISimulationService service,
+        ISimulationSubscription subscription,
+        SemaphoreSlim sendLock,
+        CancellationToken cancellationToken)
     {
         long lastSentSequenceNumber = 0;
 
         while (webSocket.State == WebSocketState.Open && !cancellationToken.IsCancellationRequested)
         {
             await service.WaitForSnapshotAsync(lastSentSequenceNumber, cancellationToken);
+
+            // Notifications (economy, rejected orders) belong to the same moment as a snapshot, so they follow it.
+            await SendNotificationsAsync(webSocket, subscription, sendLock, cancellationToken);
 
             if (!service.TryAcquireLatestSnapshot(lastSentSequenceNumber, out var lease))
                 continue;
@@ -81,6 +89,12 @@ public static class SimulationEndpoints
                 }
             }
         }
+    }
+
+    static async Task SendNotificationsAsync(WebSocket webSocket, ISimulationSubscription subscription, SemaphoreSlim sendLock, CancellationToken cancellationToken)
+    {
+        while (subscription.TryDequeueNotification(out string notificationJson))
+            await SendTextAsync(webSocket, sendLock, notificationJson, cancellationToken);
     }
 
     static async Task ReceiveCommandsAsync(WebSocket webSocket, ISimulationService service, SemaphoreSlim sendLock, CancellationToken cancellationToken)
@@ -145,6 +159,9 @@ public static class SimulationEndpoints
                     return null;
                 case "startgame":
                     service.StartGame();
+                    return null;
+                case "stopgame":
+                    service.StopGame();
                     return null;
                 case "build":
                     if (command.UnitTypeIdentifier is null || command.DestinationX is null || command.DestinationY is null)

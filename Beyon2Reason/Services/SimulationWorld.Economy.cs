@@ -61,6 +61,26 @@ public sealed partial class SimulationWorld
 
     public double GetEnergyUpkeepPerSecond(int team) => _energyUpkeepPerSecond[team];
 
+    /// <summary>The numbers of teams 0 to teamCount - 1, for the economy readout of the UI.</summary>
+    public TeamEconomyReport[] GetTeamEconomyReports(int teamCount)
+    {
+        var reports = new TeamEconomyReport[Math.Clamp(teamCount, 0, TeamSlotCount)];
+        for (int team = 0; team < reports.Length; team++)
+        {
+            reports[team] = new TeamEconomyReport(
+                team,
+                _metalStock[team],
+                _energyStock[team],
+                _metalStorage[team],
+                _energyStorage[team],
+                _metalIncomePerSecond[team],
+                _energyIncomePerSecond[team],
+                _energyUpkeepPerSecond[team],
+                _killCountOfTeam[team]);
+        }
+        return reports;
+    }
+
     /// <summary>Sets the stock of a team (used when a game starts). The stock is cut to the storage at the end of the next tick.</summary>
     public void SetResources(int team, double metal, double energy)
     {

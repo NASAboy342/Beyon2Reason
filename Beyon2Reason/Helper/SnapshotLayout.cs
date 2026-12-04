@@ -17,6 +17,18 @@ public static class SnapshotLayout
     /// <summary>In a unit's third word the team is in bits 0 to 7 and the unit type index (its position in unitDefinitions.json) in bits 8 to 23.</summary>
     public const int UnitTypeShift = 8;
 
+    /// <summary>Bits 24 to 29 of a unit's third word: health (finished unit) or build progress (site, bit 30 set) in 63 steps; 0 for a dead slot.</summary>
+    public const int FractionShift = 24;
+
+    public const uint FractionSteps = 63;
+
+    /// <summary>0 to 1 becomes 0 to 63, rounded up, so a living unit with a sliver of health still shows at least 1.</summary>
+    public static uint EncodeFraction(float fraction) => (uint)MathF.Ceiling(Math.Clamp(fraction, 0f, 1f) * FractionSteps);
+
+    public static uint TeamOf(uint meta) => meta & 0xFF;
+    public static uint UnitTypeOf(uint meta) => (meta >> UnitTypeShift) & 0xFFFF;
+    public static uint FractionOf(uint meta) => (meta >> FractionShift) & FractionSteps;
+
     /// <summary>Bit 31 of a unit's third word: the slot is a dead unit (it will be reused by a later unit). The UI must not draw it.</summary>
     public const uint DeadFlag = 1u << 31;
 

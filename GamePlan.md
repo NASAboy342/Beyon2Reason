@@ -1,6 +1,6 @@
 # Beyon2Reason — game plan (2D, inspired by Beyond All Reason)
 
-Status: M0 (data and rules), M1 (orders and movement), M2 (economy and construction) and M3 (combat) done; M4 (playable UI) next. Written 2026-12-03.
+Status: M0 to M3 done; M4 (playable UI): backend contract done, UI in progress. Written 2026-12-03.
 
 ## 0. Design pillar: war without reason
 

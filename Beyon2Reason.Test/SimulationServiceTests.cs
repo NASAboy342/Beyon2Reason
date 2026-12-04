@@ -383,6 +383,6 @@ public class SimulationServiceTests
             return false;
 
         var unitRecords = MemoryMarshal.Cast<byte, UnitRecord>(snapshotData.Span.Slice(SnapshotLayout.HeaderBytes));
-        return unitRecords[2].TeamAndSpareBits >> SnapshotLayout.UnitTypeShift == (uint)EconomyTestWorld.TypeIndex("solarCollector");
+        return SnapshotLayout.UnitTypeOf(unitRecords[2].TeamAndSpareBits) == (uint)EconomyTestWorld.TypeIndex("solarCollector");
     }
 }

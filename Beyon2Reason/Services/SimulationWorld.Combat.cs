@@ -67,6 +67,7 @@ public sealed partial class SimulationWorld
     float[] _weaponSplashRadiusOfType = Array.Empty<float>();
     float[] _weaponProjectileSpeedOfType = Array.Empty<float>();
     float[] _radiusOfType = Array.Empty<float>();
+    float[] _maximumHealthOfType = Array.Empty<float>();
     float _largestUnitRadius;
 
     Projectile[] _projectiles = new Projectile[256];
@@ -91,11 +92,13 @@ public sealed partial class SimulationWorld
         _weaponSplashRadiusOfType = new float[typeCount];
         _weaponProjectileSpeedOfType = new float[typeCount];
         _radiusOfType = new float[typeCount];
+        _maximumHealthOfType = new float[typeCount];
 
         for (int typeIndex = 0; typeIndex < typeCount; typeIndex++)
         {
             var unitDefinition = _unitDefinitions[typeIndex];
             _radiusOfType[typeIndex] = unitDefinition.Radius;
+            _maximumHealthOfType[typeIndex] = unitDefinition.Health;
             _largestUnitRadius = Math.Max(_largestUnitRadius, unitDefinition.Radius);
             if (unitDefinition.Weapons.Count == 0)
                 continue;

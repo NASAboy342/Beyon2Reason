@@ -19,6 +19,19 @@ public readonly struct SnapshotLease : IDisposable
     public void Dispose() => _slot.ReleaseLease();
 }
 
+/// <summary>
+/// One connected client. Besides the snapshots (which come from the service) it receives text notifications: the latest economy
+/// report and the rejections of its orders. Dispose it when the client leaves.
+/// </summary>
+public interface ISimulationSubscription : IDisposable
+{
+    /// <summary>
+    /// The next notification as JSON text: a queued "orderRejected" first, then the latest "economy" report if there is a newer one
+    /// than the one already handed out. Returns false when there is nothing to send.
+    /// </summary>
+    bool TryDequeueNotification(out string notificationJson);
+}
+
 public interface ISimulationService
 {
     /// <summary>Facts about the world and the snapshot format.</summary>
@@ -28,7 +41,7 @@ public interface ISimulationService
     /// A client is watching. The tick thread runs while at least one subscription is alive and sleeps otherwise.
     /// Dispose the result when the client leaves.
     /// </summary>
-    IDisposable Subscribe();
+    ISimulationSubscription Subscribe();
 
     /// <summary>Completes as soon as a snapshot newer than <paramref name="afterSequenceNumber"/> exists.</summary>
     Task WaitForSnapshotAsync(long afterSequenceNumber, CancellationToken cancellationToken);
@@ -37,6 +50,7 @@ public interface ISimulationService
     bool TryAcquireLatestSnapshot(long afterSequenceNumber, out SnapshotLease lease);
 
     /// <exception cref="ArgumentException">The count is negative or above the maximum unit count.</exception>
+    /// <exception cref="InvalidOperationException">A game is running (stop it first).</exception>
     void SetUnitCount(int unitCount);
 
     void Pause();
@@ -50,9 +64,15 @@ public interface ISimulationService
     /// <exception cref="ArgumentException">The destination is outside the world or an index is negative.</exception>
     void MoveUnits(IReadOnlyList<int>? unitIndices, float destinationX, float destinationY);
 
-    /// <summary>Spawns every team's Commander at its start position and gives the teams their starting resources.</summary>
+    /// <summary>
+    /// Replaces the world by a game world (units stand still, combat is on) with every team's Commander at its start position and the
+    /// starting resources. The same call restarts a running game.
+    /// </summary>
     /// <exception cref="InvalidOperationException">The unit definitions or the game rules are not available.</exception>
     void StartGame();
+
+    /// <summary>Goes back to the wandering demo world.</summary>
+    void StopGame();
 
     /// <summary>
     /// Places a structure and sends the builders to it (a null list means every unit that can build it). Applied at the start of the next

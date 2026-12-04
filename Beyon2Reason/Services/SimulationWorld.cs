@@ -352,17 +352,30 @@ public sealed partial class SimulationWorld
         int endUnitIndex = Math.Min(UnitCount, firstUnitIndex + UnitsPerChunk);
 
         bool markDeadAndSites = _deadUnitCount > 0 || _siteCount > 0;
+        bool showHealth = _combatEnabled;
 
         for (int unitIndex = firstUnitIndex; unitIndex < endUnitIndex; unitIndex++)
         {
             uint teamAndType = _team[unitIndex] | ((uint)_unitTypeIndex[unitIndex] << SnapshotLayout.UnitTypeShift);
-            if (markDeadAndSites)
+
+            // Bits 24 to 29: health of a finished unit, progress of a site, 0 for a dead slot; full when combat is off.
+            uint fractionSteps = SnapshotLayout.FractionSteps;
+            if (markDeadAndSites && _isAlive[unitIndex] == 0)
             {
-                if (_isAlive[unitIndex] == 0)
-                    teamAndType |= SnapshotLayout.DeadFlag;
-                else if (_buildProgress[unitIndex] < 1f)
-                    teamAndType |= SnapshotLayout.UnderConstructionFlag;
+                teamAndType |= SnapshotLayout.DeadFlag;
+                fractionSteps = 0;
             }
+            else if (markDeadAndSites && _buildProgress[unitIndex] < 1f)
+            {
+                teamAndType |= SnapshotLayout.UnderConstructionFlag;
+                fractionSteps = SnapshotLayout.EncodeFraction(_buildProgress[unitIndex]);
+            }
+            else if (showHealth)
+            {
+                float maximumHealth = _maximumHealthOfType[_unitTypeIndex[unitIndex]];
+                fractionSteps = SnapshotLayout.EncodeFraction(maximumHealth > 0f ? _health[unitIndex] / maximumHealth : 1f);
+            }
+            teamAndType |= fractionSteps << SnapshotLayout.FractionShift;
 
             unitRecords[unitIndex].PositionX = _positionX[unitIndex];
             unitRecords[unitIndex].PositionY = _positionY[unitIndex];

@@ -7,6 +7,9 @@ public enum OrderRejection
     UnknownUnitType,
     OutsideWorld,
     NoBuilderCanDoIt,
+
+    /// <summary>A move order that no unit could carry out (all dead, or only buildings).</summary>
+    NoUnitCanMove,
     NotOnFreeMetalSpot,
     UnitDoesNotExist,
     TargetIsNotUnderConstruction,

@@ -1,0 +1,157 @@
+using System.Net.WebSockets;
+using System.Runtime.InteropServices;
+using System.Text;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Hosting.Server;
+using Microsoft.AspNetCore.Hosting.Server.Features;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+using Beyon2Reason.Api;
+using Beyon2Reason.Models;
+using Beyon2Reason.Services;
+using Newtonsoft.Json.Linq;
+
+namespace Beyon2Reason.Test;
+
+/// <summary>The game over the real WebSocket: start, economy report, rejected order, setCount refusal, stop.</summary>
+public class GameModeEndpointTests
+{
+    WebApplication _webApplication = null!;
+    SimulationService _simulationService = null!;
+    string _baseUrl = null!;
+
+    [SetUp]
+    public async Task SetUp()
+    {
+        _simulationService = new SimulationService(
+            new SimulationOptions { InitialUnitCount = 200, MaximumUnitCount = 5000, TicksPerSecond = 60, WorldSize = 4096f, MaximumDegreeOfParallelism = 2 },
+            EconomyTestWorld.Catalog,
+            new GameRulesService(EconomyTestWorld.Rules, EconomyTestWorld.Catalog));
+
+        var builder = WebApplication.CreateBuilder();
+        builder.Logging.ClearProviders();
+        builder.WebHost.UseUrls("http://127.0.0.1:0");
+        _webApplication = builder.Build();
+        _webApplication.MapSimulationEndpoints(_simulationService);
+        await _webApplication.StartAsync();
+        _baseUrl = _webApplication.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.First();
+    }
+
+    [TearDown]
+    public async Task TearDown()
+    {
+        await _webApplication.StopAsync();
+        await _webApplication.DisposeAsync();
+        _simulationService.Dispose();
+    }
+
+    async Task<ClientWebSocket> ConnectAsync()
+    {
+        var webSocket = new ClientWebSocket();
+        await webSocket.ConnectAsync(new Uri(_baseUrl.Replace("http://", "ws://") + "/sim"), CancellationToken.None);
+        return webSocket;
+    }
+
+    static Task SendTextAsync(ClientWebSocket webSocket, string json) =>
+        webSocket.SendAsync(Encoding.UTF8.GetBytes(json), WebSocketMessageType.Text, true, CancellationToken.None);
+
+    static async Task<(WebSocketMessageType MessageType, byte[] Data)> ReceiveMessageAsync(ClientWebSocket webSocket)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        var receiveBuffer = new byte[64 * 1024];
+        using var message = new MemoryStream();
+        WebSocketReceiveResult receiveResult;
+        do
+        {
+            receiveResult = await webSocket.ReceiveAsync(receiveBuffer, timeout.Token);
+            message.Write(receiveBuffer, 0, receiveResult.Count);
+        } while (!receiveResult.EndOfMessage);
+        return (receiveResult.MessageType, message.ToArray());
+    }
+
+    /// <summary>Reads frames until a text frame of the wanted type arrives (binary snapshots in between are skipped).</summary>
+    static async Task<JObject> ReceiveTextFrameOfTypeAsync(ClientWebSocket webSocket, string type)
+    {
+        for (int attempt = 0; attempt < 400; attempt++)
+        {
+            var (messageType, data) = await ReceiveMessageAsync(webSocket);
+            if (messageType != WebSocketMessageType.Text)
+                continue;
+            var frame = JObject.Parse(Encoding.UTF8.GetString(data));
+            if ((string?)frame["type"] == type)
+                return frame;
+        }
+        throw new TimeoutException($"no '{type}' text frame arrived");
+    }
+
+    static async Task WaitForUnitCountAsync(ClientWebSocket webSocket, uint unitCount)
+    {
+        for (int attempt = 0; attempt < 400; attempt++)
+        {
+            var (messageType, data) = await ReceiveMessageAsync(webSocket);
+            if (messageType == WebSocketMessageType.Binary && MemoryMarshal.Read<SnapshotHeader>(data).UnitCount == unitCount)
+                return;
+        }
+        Assert.Fail($"the unit count never became {unitCount}");
+    }
+
+    [Test]
+    public async Task StartGame_StreamsTwoCommanders_AndAnEconomyFrame()
+    {
+        using var webSocket = await ConnectAsync();
+        await WaitForUnitCountAsync(webSocket, 200u);
+
+        await SendTextAsync(webSocket, "{\"type\":\"startGame\"}");
+        var economyFrame = await ReceiveTextFrameOfTypeAsync(webSocket, "economy");
+
+        Assert.That(((JArray)economyFrame["teams"]!).Count, Is.EqualTo(2));
+        Assert.That((double)economyFrame["teams"]![0]!["metalStorage"]!, Is.EqualTo(1000));
+        await WaitForUnitCountAsync(webSocket, 2u);
+    }
+
+    [Test]
+    public async Task ARejectedOrder_ArrivesAsAnOrderRejectedFrame()
+    {
+        using var webSocket = await ConnectAsync();
+        await SendTextAsync(webSocket, "{\"type\":\"startGame\"}");
+        await WaitForUnitCountAsync(webSocket, 2u);
+
+        await SendTextAsync(webSocket, "{\"type\":\"build\",\"unitIndices\":[0],\"unitTypeIdentifier\":\"metalExtractor\",\"destinationX\":2000,\"destinationY\":100}");
+
+        var rejection = await ReceiveTextFrameOfTypeAsync(webSocket, "orderRejected");
+        Assert.That((string?)rejection["command"], Is.EqualTo("build"));
+        Assert.That((string?)rejection["reason"], Is.EqualTo("notOnFreeMetalSpot"));
+    }
+
+    [Test]
+    public async Task SetCount_WhileAGameRuns_GetsAnErrorFrame_AndStopGameBringsTheDemoBack()
+    {
+        using var webSocket = await ConnectAsync();
+        await SendTextAsync(webSocket, "{\"type\":\"startGame\"}");
+        await WaitForUnitCountAsync(webSocket, 2u);
+
+        await SendTextAsync(webSocket, "{\"type\":\"setCount\",\"count\":50}");
+        var errorFrame = await ReceiveTextFrameOfTypeAsync(webSocket, "error");
+        await SendTextAsync(webSocket, "{\"type\":\"stopGame\"}");
+
+        Assert.That((string?)errorFrame["message"], Does.Contain("Stop the game first"));
+        await WaitForUnitCountAsync(webSocket, 200u);
+        Assert.That(webSocket.State, Is.EqualTo(WebSocketState.Open));
+    }
+
+    [Test]
+    public async Task APausedGame_StillDeliversTheRejectionOfANewOrder()
+    {
+        using var webSocket = await ConnectAsync();
+        await SendTextAsync(webSocket, "{\"type\":\"startGame\"}");
+        await WaitForUnitCountAsync(webSocket, 2u);
+        await SendTextAsync(webSocket, "{\"type\":\"pause\"}");
+        await Task.Delay(300);
+
+        await SendTextAsync(webSocket, "{\"type\":\"produce\",\"factoryIndex\":0,\"unitTypeIdentifier\":\"raider\",\"count\":1}");
+
+        var rejection = await ReceiveTextFrameOfTypeAsync(webSocket, "orderRejected");
+        Assert.That((string?)rejection["reason"], Is.EqualTo("notAFactory"));
+    }
+}
