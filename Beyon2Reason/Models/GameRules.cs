@@ -68,6 +68,9 @@ public record DominanceSettings
 
     /// <summary>Fraction (0 to 1) of a team's Dominance lost each second.</summary>
     public float DecayFractionPerSecond { get; init; }
+
+    /// <summary>Fraction (0 to 1) of its Dominance a team loses when its Commander dies (a humiliation, not an ending).</summary>
+    public float CommanderDeathLossFraction { get; init; }
 }
 
 /// <summary>What a team that lost everything starts again with (the Commander always comes with it).</summary>

@@ -102,7 +102,7 @@ public class GameModeEndpointTests
         using var webSocket = await ConnectAsync();
         await WaitForUnitCountAsync(webSocket, 200u);
 
-        await SendTextAsync(webSocket, "{\"type\":\"startGame\"}");
+        await SendTextAsync(webSocket, "{\"type\":\"startGame\",\"opponentAi\":false}");
         var economyFrame = await ReceiveTextFrameOfTypeAsync(webSocket, "economy");
 
         Assert.That(((JArray)economyFrame["teams"]!).Count, Is.EqualTo(2));
@@ -114,7 +114,7 @@ public class GameModeEndpointTests
     public async Task ARejectedOrder_ArrivesAsAnOrderRejectedFrame()
     {
         using var webSocket = await ConnectAsync();
-        await SendTextAsync(webSocket, "{\"type\":\"startGame\"}");
+        await SendTextAsync(webSocket, "{\"type\":\"startGame\",\"opponentAi\":false}");
         await WaitForUnitCountAsync(webSocket, 2u);
 
         await SendTextAsync(webSocket, "{\"type\":\"build\",\"unitIndices\":[0],\"unitTypeIdentifier\":\"metalExtractor\",\"destinationX\":2000,\"destinationY\":100}");
@@ -128,7 +128,7 @@ public class GameModeEndpointTests
     public async Task SetCount_WhileAGameRuns_GetsAnErrorFrame_AndStopGameBringsTheDemoBack()
     {
         using var webSocket = await ConnectAsync();
-        await SendTextAsync(webSocket, "{\"type\":\"startGame\"}");
+        await SendTextAsync(webSocket, "{\"type\":\"startGame\",\"opponentAi\":false}");
         await WaitForUnitCountAsync(webSocket, 2u);
 
         await SendTextAsync(webSocket, "{\"type\":\"setCount\",\"count\":50}");
@@ -144,7 +144,7 @@ public class GameModeEndpointTests
     public async Task APausedGame_StillDeliversTheRejectionOfANewOrder()
     {
         using var webSocket = await ConnectAsync();
-        await SendTextAsync(webSocket, "{\"type\":\"startGame\"}");
+        await SendTextAsync(webSocket, "{\"type\":\"startGame\",\"opponentAi\":false}");
         await WaitForUnitCountAsync(webSocket, 2u);
         await SendTextAsync(webSocket, "{\"type\":\"pause\"}");
         await Task.Delay(300);
@@ -153,5 +153,34 @@ public class GameModeEndpointTests
 
         var rejection = await ReceiveTextFrameOfTypeAsync(webSocket, "orderRejected");
         Assert.That((string?)rejection["reason"], Is.EqualTo("notAFactory"));
+    }
+
+    [Test]
+    public async Task StartGame_WithTheOpponentLeftOut_PlaysAgainstTheAi()
+    {
+        using var webSocket = await ConnectAsync();
+        await SendTextAsync(webSocket, "{\"type\":\"startGame\"}"); // no opponentAi field: the AI is on
+
+        for (int attempt = 0; attempt < 600; attempt++)
+        {
+            var (messageType, data) = await ReceiveMessageAsync(webSocket);
+            if (messageType == WebSocketMessageType.Binary && MemoryMarshal.Read<SnapshotHeader>(data).UnitCount >= 3u)
+                return;
+        }
+        Assert.Fail("the AI never placed a site");
+    }
+
+    [Test]
+    public async Task TheEconomyFrame_ContainsTheNewFields()
+    {
+        using var webSocket = await ConnectAsync();
+        await SendTextAsync(webSocket, "{\"type\":\"startGame\",\"opponentAi\":false}");
+
+        var frame = await ReceiveTextFrameOfTypeAsync(webSocket, "economy");
+
+        var team = frame["teams"]![0]!;
+        Assert.That(team["dominance"], Is.Not.Null);
+        Assert.That(team["respawnSecondsLeft"], Is.Not.Null);
+        Assert.That(team["metalSpotsHeld"], Is.Not.Null);
     }
 }

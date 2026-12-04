@@ -25,6 +25,9 @@ public sealed class SimulationService : ISimulationService, IDisposable
     readonly List<Subscription> _subscriptions = new();
     readonly object _subscriptionsLock = new();
     volatile bool _isGameMode;
+    bool _opponentAi = true;
+    AiPlayer[] _aiPlayers = Array.Empty<AiPlayer>(); // only the tick thread touches this
+    bool _worldIsAGame; // tick thread only: the world is really the game world (_isGameMode is set earlier, by the calling thread)
     readonly Thread _tickThread;
     readonly ConcurrentQueue<Action> _pendingCommands = new();
     readonly ManualResetEventSlim _wakeSignal = new(false);
@@ -70,6 +73,19 @@ public sealed class SimulationService : ISimulationService, IDisposable
         _options.IdleBehavior,
         _gameRules,
         _options.CombatEnabled);
+
+    /// <summary>Replaces the world by a new game and sets up the AI players of the other teams (none when the opponent is switched off).</summary>
+    void StartNewGame()
+    {
+        _world = CreateGameWorld();
+        _worldIsAGame = true;
+        _aiPlayers = _opponentAi && _unitDefinitionCatalog is not null && _gameRules is not null
+            ? _gameRules.TeamStarts
+                .Where(teamStart => teamStart.TeamIndex != 0)
+                .Select(teamStart => new AiPlayer(teamStart.TeamIndex, _gameRules, _unitDefinitionCatalog, _options.TicksPerSecond))
+                .ToArray()
+            : Array.Empty<AiPlayer>();
+    }
 
     /// <summary>An empty world in game mode: units stand still, armed units shoot, and the economy runs.</summary>
     SimulationWorld CreateGameWorld()
@@ -151,13 +167,17 @@ public sealed class SimulationService : ISimulationService, IDisposable
         });
     }
 
-    public void StartGame()
+    public void StartGame(bool opponentAi = true)
     {
         if (_unitDefinitionCatalog is null || _gameRules is null)
             throw new InvalidOperationException("Starting a game needs the unit definitions and the game rules.");
 
         _isGameMode = true; // at once, so a setCount that follows is already refused
-        _pendingCommands.Enqueue(() => _world = CreateGameWorld());
+        _pendingCommands.Enqueue(() =>
+        {
+            _opponentAi = opponentAi;
+            StartNewGame();
+        });
     }
 
     public void StopGame()
@@ -166,7 +186,12 @@ public sealed class SimulationService : ISimulationService, IDisposable
             return; // nothing to stop: the demo world keeps its units (a view may send this safely every time it opens)
 
         _isGameMode = false;
-        _pendingCommands.Enqueue(() => _world = CreateDemoWorld());
+        _pendingCommands.Enqueue(() =>
+        {
+            _aiPlayers = Array.Empty<AiPlayer>();
+            _world = CreateDemoWorld();
+            _worldIsAGame = false;
+        });
     }
 
     public void BuildStructure(IReadOnlyList<int>? builderIndices, string unitTypeIdentifier, float positionX, float positionY)
@@ -222,7 +247,7 @@ public sealed class SimulationService : ISimulationService, IDisposable
     {
         _currentSeed++;
         if (_isGameMode)
-            _world = CreateGameWorld(); // a new game
+            StartNewGame(); // a new game, with the same opponent setting
         else
             _world.Reset(_currentSeed);
     });
@@ -287,12 +312,14 @@ public sealed class SimulationService : ISimulationService, IDisposable
             if (!_isPaused)
             {
                 _world.AdvanceOneTick(secondsPerTick);
+                foreach (var aiPlayer in _aiPlayers)
+                    aiPlayer.Think(_world);
                 worldAdvanced = true;
             }
 
             if (worldAdvanced || _hasUnpublishedChange)
                 PublishSnapshot();
-            if (_isGameMode && (_hasUnpublishedChange || (worldAdvanced && _world.TickNumber % TicksBetweenEconomyReports == 0)))
+            if (_worldIsAGame && (_hasUnpublishedChange || (worldAdvanced && _world.TickNumber % TicksBetweenEconomyReports == 0)))
                 PublishEconomyReport();
             _hasUnpublishedChange = false;
 

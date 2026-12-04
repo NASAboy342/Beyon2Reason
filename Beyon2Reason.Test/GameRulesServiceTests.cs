@@ -261,4 +261,18 @@ public class GameRulesServiceTests
 
         Assert.That(exception.Message, Does.Contain("wreckMetalFraction must be between 0 and 1"));
     }
+
+    [TestCase(-0.2f)]
+    [TestCase(1.2f)]
+    public void Constructor_WithACommanderDeathLossOutsideZeroToOne_Throws(float fraction)
+    {
+        var gameRules = ValidGameData.Rules() with
+        {
+            Dominance = ValidGameData.Rules().Dominance with { CommanderDeathLossFraction = fraction },
+        };
+
+        var exception = CreateServiceExpectingFailure(gameRules);
+
+        Assert.That(exception.Message, Does.Contain("commanderDeathLossFraction must be between 0 and 1"));
+    }
 }

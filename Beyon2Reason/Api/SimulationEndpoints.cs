@@ -158,7 +158,7 @@ public static class SimulationEndpoints
                     service.MoveUnits(command.UnitIndices, command.DestinationX.Value, command.DestinationY.Value);
                     return null;
                 case "startgame":
-                    service.StartGame();
+                    service.StartGame(command.OpponentAi ?? true);
                     return null;
                 case "stopgame":
                     service.StopGame();

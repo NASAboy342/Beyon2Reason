@@ -63,6 +63,7 @@ public sealed partial class SimulationWorld
         _speedOfUnitType = SpeedOfEveryUnitType(unitDefinitionCatalog);
         InitializeEconomy(unitDefinitionCatalog, gameRules);
         InitializeCombat(combatEnabled);
+        InitializeEndlessLoop();
         _navigationGrid = new NavigationGrid(width, height, NavigationCellSize);
         _spatialGrid = new SpatialGrid(width, height, CellSize);
         _parallelOptions = new ParallelOptions { MaxDegreeOfParallelism = maximumDegreeOfParallelism };
@@ -149,6 +150,7 @@ public sealed partial class SimulationWorld
         Parallel.For(0, chunkCount, _parallelOptions, _moveUnitsOfOneChunk);                // writes positions
         AdvanceEconomyAndConstruction(secondsPerTick);                                      // one thread: income, building, production
         AdvanceCombat(secondsPerTick);                                                      // targets (parallel), shots, projectiles, deaths (serial)
+        AdvanceEndlessLoop(secondsPerTick);                                                 // Dominance, Commander respawn
         TickNumber++;
     }
 

@@ -147,7 +147,8 @@
     "pointsPerMetalSpotPerSecond": 1,
     "pointsPerCommanderKill": 500,
     "pointsPerDestroyedMetalCost": 0.1,
-    "decayFractionPerSecond": 0.002
+    "decayFractionPerSecond": 0.002,
+    "commanderDeathLossFraction": 0.1
   },
   "fallbackStartKit": {
     "resources": {

@@ -1,6 +1,6 @@
 # Beyon2Reason — game plan (2D, inspired by Beyond All Reason)
 
-Status: M0 to M4 done (the game is playable against an idle Commander); M5 (opponent AI and the endless loop) next. Written 2026-12-03.
+Status: M0 to M4 done; M5 (opponent AI and the endless loop): backend done, UI (Dominance, respawn countdown, AI switch) in progress. Written 2026-12-03.
 
 ## 0. Design pillar: war without reason
 

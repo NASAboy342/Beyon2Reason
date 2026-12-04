@@ -90,6 +90,7 @@ public static class GameRulesValidator
         RequireNotNegative("dominance.pointsPerCommanderKill", dominance.PointsPerCommanderKill, problems);
         RequireNotNegative("dominance.pointsPerDestroyedMetalCost", dominance.PointsPerDestroyedMetalCost, problems);
         RequireFraction("dominance.decayFractionPerSecond", dominance.DecayFractionPerSecond, problems);
+        RequireFraction("dominance.commanderDeathLossFraction", dominance.CommanderDeathLossFraction, problems);
     }
 
     private static void CheckFallbackStartKit(FallbackStartKit kit, IUnitDefinitionCatalog unitDefinitionCatalog, List<string> problems)

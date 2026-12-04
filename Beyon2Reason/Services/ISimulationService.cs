@@ -69,7 +69,8 @@ public interface ISimulationService
     /// starting resources. The same call restarts a running game.
     /// </summary>
     /// <exception cref="InvalidOperationException">The unit definitions or the game rules are not available.</exception>
-    void StartGame();
+    /// <param name="opponentAi">An AI plays every team except team 0 (only team 1 today). False leaves it idle.</param>
+    void StartGame(bool opponentAi = true);
 
     /// <summary>Goes back to the wandering demo world. Does nothing when no game is running.</summary>
     void StopGame();

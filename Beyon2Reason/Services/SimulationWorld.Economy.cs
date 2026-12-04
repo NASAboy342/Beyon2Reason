@@ -76,7 +76,10 @@ public sealed partial class SimulationWorld
                 _metalIncomePerSecond[team],
                 _energyIncomePerSecond[team],
                 _energyUpkeepPerSecond[team],
-                _killCountOfTeam[team]);
+                _killCountOfTeam[team],
+                _dominanceOfTeam[team],
+                _respawnIsPendingOfTeam[team] ? Math.Max(0, _respawnSecondsLeftOfTeam[team]) : 0,
+                _metalSpotsHeldOfTeam[team]);
         }
         return reports;
     }
@@ -147,7 +150,10 @@ public sealed partial class SimulationWorld
 
         int metalSpotIndex = _metalSpotOfUnit[unitIndex];
         if (unitDefinition.MetalSpotMultiplier > 0 && metalSpotIndex >= 0)
+        {
             _metalIncomePerSecond[team] -= _gameRules!.MetalSpots[metalSpotIndex].MetalPerSecond * unitDefinition.MetalSpotMultiplier;
+            _metalSpotsHeldOfTeam[team]--;
+        }
 
         _convertersOfTeam[team]?.Remove(unitIndex);
         FreeMetalSpotOf(unitIndex);
@@ -177,6 +183,33 @@ public sealed partial class SimulationWorld
             _metalSpotOfUnit[unitIndex] = metalSpotIndex;
         }
         _metalIncomePerSecond[team] += _gameRules!.MetalSpots[metalSpotIndex].MetalPerSecond * unitDefinition.MetalSpotMultiplier;
+        _metalSpotsHeldOfTeam[team]++;
+    }
+
+    /// <summary>The metal spot without an extractor (or reserved site) that is nearest to a point, however far away. False when every spot is taken.</summary>
+    public bool TryFindNearestFreeMetalSpot(float positionX, float positionY, out float spotX, out float spotY)
+    {
+        spotX = spotY = 0f;
+        float bestSquaredDistance = float.MaxValue;
+        bool found = false;
+        for (int metalSpotIndex = 0; metalSpotIndex < _metalSpotOccupant.Length; metalSpotIndex++)
+        {
+            if (_metalSpotOccupant[metalSpotIndex] >= 0)
+                continue;
+
+            var metalSpot = _gameRules!.MetalSpots[metalSpotIndex];
+            float offsetX = metalSpot.PositionX - positionX;
+            float offsetY = metalSpot.PositionY - positionY;
+            float squaredDistance = offsetX * offsetX + offsetY * offsetY;
+            if (squaredDistance < bestSquaredDistance)
+            {
+                bestSquaredDistance = squaredDistance;
+                spotX = metalSpot.PositionX;
+                spotY = metalSpot.PositionY;
+                found = true;
+            }
+        }
+        return found;
     }
 
     /// <summary>The nearest metal spot without an extractor (or a reserved site) within the snap distance, or -1.</summary>

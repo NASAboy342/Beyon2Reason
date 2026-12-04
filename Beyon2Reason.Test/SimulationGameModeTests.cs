@@ -78,7 +78,7 @@ public class SimulationGameModeTests
         using var subscription = service.Subscribe();
         await WaitForSnapshotAsync(service, header => header.UnitCount == 300u);
 
-        service.StartGame();
+        service.StartGame(opponentAi: false);
         var (header, metaWords) = await WaitForSnapshotAsync(service, snapshotHeader => snapshotHeader.UnitCount == 2u);
 
         Assert.That(header.UnitCount, Is.EqualTo(2u));
@@ -92,7 +92,7 @@ public class SimulationGameModeTests
     {
         using var service = CreateService(demoUnitCount: 300);
         using var subscription = service.Subscribe();
-        service.StartGame();
+        service.StartGame(opponentAi: false);
         await WaitForSnapshotAsync(service, header => header.UnitCount == 2u);
 
         service.StopGame();
@@ -107,7 +107,7 @@ public class SimulationGameModeTests
         using var service = CreateService();
         using var subscription = service.Subscribe();
 
-        service.StartGame();
+        service.StartGame(opponentAi: false);
         var exception = Assert.Throws<InvalidOperationException>(() => service.SetUnitCount(100));
         service.StopGame();
         service.SetUnitCount(100);
@@ -121,7 +121,7 @@ public class SimulationGameModeTests
     {
         using var service = CreateService();
         using var subscription = service.Subscribe();
-        service.StartGame();
+        service.StartGame(opponentAi: false);
         await WaitForSnapshotAsync(service, header => header.UnitCount == 2u);
         service.BuildStructure(new[] { 0 }, "solarCollector", 540f, 2048f);
         await WaitForSnapshotAsync(service, header => header.UnitCount == 3u);
@@ -140,7 +140,7 @@ public class SimulationGameModeTests
         using var service = CreateService();
         using var subscription = service.Subscribe();
 
-        service.StartGame();
+        service.StartGame(opponentAi: false);
         var report = await WaitForNotificationAsync(subscription, "economy");
 
         var teams = (JArray)report["teams"]!;
@@ -171,7 +171,7 @@ public class SimulationGameModeTests
     {
         using var service = CreateService();
         using var subscription = service.Subscribe();
-        service.StartGame();
+        service.StartGame(opponentAi: false);
         await WaitForNotificationAsync(subscription, "economy");
         service.Pause();
         await Task.Delay(400); // the pause is applied and the last report that was published is waiting
@@ -189,7 +189,7 @@ public class SimulationGameModeTests
     {
         using var service = CreateService();
         using var subscription = service.Subscribe();
-        service.StartGame();
+        service.StartGame(opponentAi: false);
         await WaitForSnapshotAsync(service, header => header.UnitCount == 2u);
 
         service.BuildStructure(new[] { 0 }, "metalExtractor", 2000f, 100f);
@@ -206,7 +206,7 @@ public class SimulationGameModeTests
     {
         using var service = CreateService();
         using var subscription = service.Subscribe();
-        service.StartGame();
+        service.StartGame(opponentAi: false);
         await WaitForSnapshotAsync(service, header => header.UnitCount == 2u);
 
         switch (command)
@@ -226,7 +226,7 @@ public class SimulationGameModeTests
     {
         using var service = CreateService();
         using var subscription = service.Subscribe();
-        service.StartGame();
+        service.StartGame(opponentAi: false);
         await WaitForSnapshotAsync(service, header => header.UnitCount == 2u);
 
         service.BuildStructure(new[] { 0 }, "solarCollector", 540f, 2048f);
@@ -244,7 +244,7 @@ public class SimulationGameModeTests
         using var service = CreateService();
         using var firstSubscription = service.Subscribe();
         using var secondSubscription = service.Subscribe();
-        service.StartGame();
+        service.StartGame(opponentAi: false);
         await WaitForSnapshotAsync(service, header => header.UnitCount == 2u);
 
         service.BuildStructure(new[] { 0 }, "metalExtractor", 2000f, 100f);
@@ -258,7 +258,7 @@ public class SimulationGameModeTests
     {
         using var service = CreateService();
         using var subscription = service.Subscribe();
-        service.StartGame();
+        service.StartGame(opponentAi: false);
         await WaitForSnapshotAsync(service, header => header.UnitCount == 2u);
         service.Pause();
         for (int attempt = 0; attempt < 80; attempt++)
@@ -299,5 +299,63 @@ public class SimulationGameModeTests
 
         var (header, _) = await WaitForSnapshotAsync(service, snapshotHeader => snapshotHeader.UnitCount > 0u);
         Assert.That(header.UnitCount, Is.EqualTo(120u));
+    }
+
+    // ---- the AI opponent ----
+
+    [Test]
+    public async Task WithTheOpponentOn_TheAiPlacesItsFirstSite_Within_AFewSeconds()
+    {
+        using var service = CreateService();
+        using var subscription = service.Subscribe();
+
+        service.StartGame(opponentAi: true);
+
+        var (header, _) = await WaitForSnapshotAsync(service, snapshotHeader => snapshotHeader.UnitCount >= 3u);
+        Assert.That(header.UnitCount, Is.GreaterThanOrEqualTo(3u));
+    }
+
+    [Test]
+    public async Task WithTheOpponentOff_NothingHappensOnTheOtherSide()
+    {
+        using var service = CreateService();
+        using var subscription = service.Subscribe();
+        service.StartGame(opponentAi: false);
+        await WaitForSnapshotAsync(service, header => header.UnitCount == 2u);
+
+        await Task.Delay(3000);
+
+        var (header, _) = await WaitForSnapshotAsync(service, snapshotHeader => snapshotHeader.UnitCount > 0u);
+        Assert.That(header.UnitCount, Is.EqualTo(2u));
+    }
+
+    [Test]
+    public async Task ANewGame_KeepsTheOpponentSetting()
+    {
+        using var service = CreateService();
+        using var subscription = service.Subscribe();
+        service.StartGame(opponentAi: false);
+        await WaitForSnapshotAsync(service, header => header.UnitCount == 2u);
+
+        service.Reset();
+        await Task.Delay(2500);
+
+        var (header, _) = await WaitForSnapshotAsync(service, snapshotHeader => snapshotHeader.UnitCount > 0u);
+        Assert.That(header.UnitCount, Is.EqualTo(2u), "still no opponent after a restart");
+    }
+
+    [Test]
+    public async Task TheEconomyReport_CarriesDominanceTheRespawnCountdownAndTheHeldSpots()
+    {
+        using var service = CreateService();
+        using var subscription = service.Subscribe();
+
+        service.StartGame(opponentAi: false);
+        var report = await WaitForNotificationAsync(subscription, "economy");
+
+        var team = report["teams"]![0]!;
+        Assert.That((double)team["dominance"]!, Is.EqualTo(0).Within(1e-6));
+        Assert.That((double)team["respawnSecondsLeft"]!, Is.EqualTo(0));
+        Assert.That((int)team["metalSpotsHeld"]!, Is.EqualTo(0));
     }
 }

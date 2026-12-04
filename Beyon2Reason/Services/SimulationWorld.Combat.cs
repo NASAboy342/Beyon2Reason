@@ -439,6 +439,8 @@ public sealed partial class SimulationWorld
         var unitDefinition = _unitDefinitions[_unitTypeIndex[unitIndex]];
         bool wasCompleted = _buildProgress[unitIndex] >= 1f;
 
+        OnUnitKilled(unitIndex, _killerTeamOfUnit[unitIndex], unitDefinition, wasCompleted);
+
         if (wasCompleted)
         {
             UnregisterCompletedUnit(unitIndex);

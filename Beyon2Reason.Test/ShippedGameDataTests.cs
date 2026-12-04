@@ -178,4 +178,23 @@ public class ShippedGameDataTests
     }
 
     private IEnumerable<Beyon2Reason.Models.UnitDefinition> _unitDefinitions() => _unitDefinitionCatalog.UnitDefinitions;
+
+    [Test]
+    public void Rules_ACommanderDeathCostsSomeDominance_ButNotAll()
+    {
+        Assert.That(_gameRulesService.Rules.Dominance.CommanderDeathLossFraction, Is.InRange(0.01f, 0.9f));
+    }
+
+    [Test]
+    public void Rules_TheFallbackKitHasUnitsAndEveryTeamStartHasAFallbackPosition()
+    {
+        var gameRules = _gameRulesService.Rules;
+
+        Assert.That(gameRules.FallbackStartKit.UnitIdentifiers, Is.Not.Empty);
+        foreach (var teamStart in gameRules.TeamStarts)
+        {
+            Assert.That(teamStart.FallbackPositionX, Is.InRange(0f, gameRules.MapWidth));
+            Assert.That(teamStart.FallbackPositionY, Is.InRange(0f, gameRules.MapHeight));
+        }
+    }
 }
