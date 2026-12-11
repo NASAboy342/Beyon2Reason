@@ -1,0 +1,261 @@
+<script setup lang="ts">
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import AppIcon from '@/components/icons/AppIcon.vue'
+import type { IconName } from '@/components/icons/icons'
+import ContextMenu from '@/components/context-menu/ContextMenu.vue'
+import { tidy, type MenuItem } from '@/components/context-menu/contextMenu'
+import { useContextMenu } from '@/components/context-menu/useContextMenu'
+import EvolutionCanvas from '@/components/evolution/EvolutionCanvas.vue'
+import EvolutionStatsPanel from '@/components/evolution/EvolutionStatsPanel.vue'
+import OrganismInspector from '@/components/evolution/OrganismInspector.vue'
+import { DOT_KINDS, DOT_TYPES } from '@/helpers/evolutionKinds'
+import { findSourceAt } from '@/helpers/evolutionFrame'
+import { SPEEDS, TOOLS, type ToolId } from '@/helpers/evolutionTools'
+import { useEvolutionStore, type EvolutionStatus } from '@/stores/evolution'
+
+const evolution = useEvolutionStore()
+const menu = useContextMenu()
+const canvas = ref<InstanceType<typeof EvolutionCanvas> | null>(null)
+const numbers = new Intl.NumberFormat('en-US')
+
+onMounted(() => evolution.start())
+onBeforeUnmount(() => evolution.stop())
+
+const STATUS: Record<EvolutionStatus, { icon: IconName; label: string; classes: string }> = {
+  connecting: { icon: 'loader', label: 'Connecting', classes: 'border-border bg-surface-muted text-muted' },
+  live: { icon: 'activity', label: 'Live', classes: 'border-success-border bg-success-bg text-success' },
+  paused: { icon: 'pause', label: 'Paused', classes: 'border-accent-border bg-accent-soft text-accent' },
+  reconnecting: { icon: 'loader', label: 'Reconnecting', classes: 'border-warning-border bg-warning-bg text-warning' },
+  offline: { icon: 'power', label: 'Offline', classes: 'border-danger-border bg-danger-bg text-danger' },
+}
+const statusMeta = computed(() => STATUS[evolution.status])
+const dotRadii = computed(() => DOT_TYPES.map((name) => evolution.info?.dotRadii[name] ?? 1))
+
+// One function per action: the toolbar button, the key and the context-menu item all call the same thing.
+const fit = () => canvas.value?.fit()
+const chooseTool = (tool: ToolId) => evolution.setTool(tool)
+const toolLabel = (tool: ToolId) => TOOLS.find((t) => t.id === tool)!
+
+function onPick(organismId: number | null) {
+  evolution.inspect(organismId)
+}
+
+function onUseTool(worldX: number, worldY: number) {
+  evolution.useToolAt(evolution.tool, worldX, worldY)
+}
+
+/** The world point of a right-click; the keyboard menu key sends no coordinates, so it means the middle of the view. */
+function worldPointOf(event: MouseEvent): { x: number; y: number } {
+  const element = canvas.value!.canvas as HTMLCanvasElement | null
+  const box = element!.getBoundingClientRect()
+  const fromKeyboard = event.clientX === 0 && event.clientY === 0
+  return canvas.value!.toWorld(fromKeyboard ? box.left + box.width / 2 : event.clientX, fromKeyboard ? box.top + box.height / 2 : event.clientY)
+}
+
+function openMenu(event: MouseEvent) {
+  const point = worldPointOf(event)
+  const frame = evolution.frames.latest
+  const organismId = canvas.value!.organismAt(event.clientX, event.clientY)
+  const nearSource = frame ? findSourceAt(frame, point.x, point.y, 25) !== null : false
+  const at = (tool: ToolId) => () => evolution.useToolAt(tool, point.x, point.y)
+  menu.open(
+    event,
+    tidy([
+      organismId !== null && { id: 'inspect', label: `Inspect organism #${organismId}`, icon: 'eye', shortcut: 'V', run: () => evolution.inspect(organismId) },
+      { id: 'add-source', label: 'Place entropy source here', icon: 'sun', shortcut: 'E', separatorBefore: organismId !== null, run: at('addSource') },
+      { id: 'remove-source', label: 'Remove nearest source', icon: 'x', shortcut: 'X', disabled: !nearSource, run: at('removeSource') },
+      { id: 'drop-plant', label: 'Drop a plant here', icon: 'leaf', shortcut: 'P', separatorBefore: true, run: at('plant') },
+      { id: 'drop-grazer', label: 'Drop a grazer here', icon: 'bug', shortcut: 'G', run: at('grazer') },
+      { id: 'drop-hunter', label: 'Drop a hunter here', icon: 'skull', shortcut: 'H', run: at('hunter') },
+      { id: 'drop-food', label: 'Drop food here', icon: 'drumstick', shortcut: 'F', run: at('food') },
+      { id: 'smite', label: 'Disaster here', icon: 'flame', shortcut: 'D', danger: true, run: at('smite') },
+      { id: 'pause', label: evolution.paused ? 'Resume' : 'Pause', icon: evolution.paused ? 'play' : 'pause', shortcut: 'Space', separatorBefore: true, run: () => evolution.togglePause() },
+      { id: 'reset', label: 'New world', icon: 'refresh', shortcut: 'R', run: () => evolution.reset() },
+      { id: 'fit', label: 'Fit view', icon: 'maximize', shortcut: '0', run: fit },
+    ]) as MenuItem[],
+  )
+}
+</script>
+
+<template>
+  <section class="flex h-[calc(100vh-7rem)] min-h-[520px] flex-col gap-3" data-testid="evolution-view">
+    <div class="flex flex-wrap items-center gap-x-4 gap-y-2">
+      <h1 class="m-0 flex items-center gap-2 text-[20px] font-bold tracking-tight">
+        <AppIcon name="dna" :size="18" class="text-accent" />
+        Evolution
+      </h1>
+      <span
+        class="inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] font-semibold"
+        :class="statusMeta.classes"
+        data-testid="evolution-status"
+        :data-status="evolution.status"
+      >
+        <AppIcon :name="statusMeta.icon" :size="12" :class="statusMeta.icon === 'loader' ? 'animate-spin' : ''" />
+        {{ statusMeta.label }}
+      </span>
+    </div>
+
+    <div class="flex flex-wrap items-center gap-2" data-testid="evolution-controls">
+      <button
+        type="button"
+        data-testid="pause-toggle"
+        class="inline-flex items-center gap-2 rounded-lg bg-accent px-3.5 py-2 text-[13px] font-semibold text-on-accent hover:bg-accent-hover"
+        @click="evolution.togglePause()"
+      >
+        <AppIcon :name="evolution.paused ? 'play' : 'pause'" :size="14" />
+        {{ evolution.paused ? 'Resume' : 'Pause' }}
+      </button>
+      <button
+        type="button"
+        data-testid="reset"
+        class="inline-flex items-center gap-2 rounded-lg border border-control-border bg-surface px-3.5 py-2 text-[13px] font-semibold text-text-secondary hover:bg-surface-hover"
+        @click="evolution.reset()"
+      >
+        <AppIcon name="refresh" :size="14" />
+        New world
+      </button>
+      <button
+        type="button"
+        data-testid="fit"
+        class="grid h-[34px] w-[34px] place-items-center rounded-lg border border-control-border bg-surface text-text-secondary hover:bg-surface-hover"
+        title="Fit view"
+        aria-label="Fit view"
+        @click="fit"
+      >
+        <AppIcon name="maximize" :size="15" />
+      </button>
+
+      <span class="mx-1 h-5 w-px bg-border" aria-hidden="true" />
+
+      <div class="flex items-center gap-1.5" role="group" aria-label="Speed">
+        <button
+          v-for="speed in SPEEDS"
+          :key="speed"
+          type="button"
+          :data-testid="`speed-${speed}`"
+          :aria-pressed="evolution.speed === speed"
+          class="inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-[12px] font-semibold"
+          :class="evolution.speed === speed ? 'border-accent-border bg-accent-soft text-accent' : 'border-control-border bg-surface text-text-secondary hover:bg-surface-hover'"
+          :title="`${speed}× speed`"
+          @click="evolution.setSpeed(speed)"
+        >
+          <AppIcon name="zap" :size="12" />
+          {{ speed }}×
+        </button>
+      </div>
+
+      <span class="mx-1 h-5 w-px bg-border" aria-hidden="true" />
+
+      <div class="flex flex-wrap items-center gap-1.5" role="group" aria-label="Tool">
+        <button
+          v-for="tool in TOOLS"
+          :key="tool.id"
+          type="button"
+          :data-testid="`tool-${tool.id}`"
+          :aria-pressed="evolution.tool === tool.id"
+          class="inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-[12px] font-semibold"
+          :class="
+            evolution.tool === tool.id
+              ? tool.id === 'smite'
+                ? 'border-danger-border bg-danger-bg text-danger'
+                : 'border-accent-border bg-accent-soft text-accent'
+              : 'border-control-border bg-surface text-text-secondary hover:bg-surface-hover'
+          "
+          :title="`${tool.hint} (${tool.key.toUpperCase()})`"
+          @click="chooseTool(tool.id)"
+        >
+          <AppIcon :name="tool.icon" :size="13" />
+          {{ tool.label }}
+        </button>
+      </div>
+    </div>
+
+    <p
+      v-if="evolution.error"
+      class="m-0 flex items-center gap-2 rounded-lg border border-danger-border bg-danger-bg px-3 py-2 text-[13px] text-danger"
+      role="alert"
+      data-testid="evolution-error"
+    >
+      <AppIcon name="alert" :size="14" />
+      <span class="min-w-0 flex-1">{{ evolution.error }}</span>
+      <button
+        type="button"
+        class="grid h-6 w-6 place-items-center rounded-md hover:bg-danger-border"
+        title="Dismiss"
+        aria-label="Dismiss"
+        data-testid="evolution-error-dismiss"
+        @click="evolution.clearError()"
+      >
+        <AppIcon name="x" :size="13" />
+      </button>
+    </p>
+
+    <div class="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)_340px] gap-3">
+      <div class="relative min-h-0" data-testid="evolution-stage">
+        <EvolutionCanvas
+          ref="canvas"
+          :frames="evolution.frames"
+          :world-width="evolution.worldWidth"
+          :world-height="evolution.worldHeight"
+          :tool="evolution.tool"
+          :selected-organism-id="evolution.selectedOrganismId"
+          :dot-radii="dotRadii"
+          @toggle-pause="evolution.togglePause()"
+          @reset="evolution.reset()"
+          @pick="onPick"
+          @use-tool="onUseTool"
+          @select-tool="chooseTool"
+          @error="evolution.setError"
+          @contextmenu="openMenu"
+        />
+
+        <!-- Decorative layer over the canvas: it must never take pointer events (drag, wheel, right-click go to the canvas). -->
+        <dl
+          class="pointer-events-none absolute left-3 top-3 m-0 grid grid-cols-[auto_auto] gap-x-4 gap-y-0.5 rounded-lg border border-border bg-surface/85 px-3 py-2 text-[12px] shadow-card backdrop-blur"
+          data-testid="evolution-overlay"
+        >
+          <dt class="flex items-center gap-1.5 text-muted"><AppIcon name="circle" :size="12" /> Dots</dt>
+          <dd class="m-0 text-right font-semibold tabular-nums" data-testid="overlay-dots">{{ numbers.format(evolution.dotCount) }}</dd>
+          <dt class="flex items-center gap-1.5 text-muted"><AppIcon name="sun" :size="12" /> Photons</dt>
+          <dd class="m-0 text-right font-semibold tabular-nums" data-testid="overlay-photons">{{ numbers.format(evolution.photonCount) }}</dd>
+          <dt class="flex items-center gap-1.5 text-muted"><AppIcon name="clock" :size="12" /> Server tick</dt>
+          <dd class="m-0 text-right font-semibold tabular-nums" data-testid="overlay-tick-ms">{{ evolution.serverTickMs.toFixed(2) }} ms</dd>
+          <dt class="flex items-center gap-1.5 text-muted"><AppIcon name="hash" :size="12" /> Tick</dt>
+          <dd class="m-0 text-right font-semibold tabular-nums" data-testid="overlay-tick">{{ numbers.format(evolution.tick) }}</dd>
+          <dt class="flex items-center gap-1.5 text-muted"><AppIcon name="activity" :size="12" /> Frames</dt>
+          <dd class="m-0 text-right font-semibold tabular-nums" data-testid="overlay-fps">{{ evolution.framesPerSecond.toFixed(0) }}/s</dd>
+        </dl>
+        <p
+          class="pointer-events-none absolute bottom-3 left-3 m-0 inline-flex items-center gap-1.5 rounded-full border border-border bg-surface/85 px-2.5 py-1 text-[11px] text-muted backdrop-blur"
+          data-testid="tool-hint"
+        >
+          <AppIcon :name="toolLabel(evolution.tool).icon" :size="12" />
+          {{ toolLabel(evolution.tool).label }}: {{ toolLabel(evolution.tool).hint }}
+        </p>
+      </div>
+
+      <aside class="flex min-h-0 flex-col gap-3 overflow-y-auto pr-1" data-testid="evolution-side">
+        <OrganismInspector
+          v-if="evolution.selectedOrganismId !== null"
+          :organism-id="evolution.selectedOrganismId"
+          :detail="evolution.organism"
+          @close="evolution.inspect(null)"
+        />
+        <EvolutionStatsPanel :stats="evolution.stats" :history="evolution.history" />
+        <section class="flex flex-col gap-1.5 rounded-card border border-border bg-surface p-3 shadow-card" data-testid="evolution-legend">
+          <h2 class="m-0 flex items-center gap-2 text-[13px] font-semibold"><AppIcon name="list" :size="14" class="text-accent" /> Dots</h2>
+          <ul class="m-0 flex list-none flex-col gap-1 p-0 text-[12px]">
+            <li v-for="name in DOT_TYPES" :key="name" class="flex items-center gap-2" :data-testid="`legend-${name}`">
+              <span class="h-3 w-3 shrink-0 rounded-full border border-border" :style="{ background: `rgb(${DOT_KINDS[name].color.join(' ')})` }" />
+              <AppIcon :name="DOT_KINDS[name].icon" :size="12" class="text-muted" />
+              <span class="font-semibold">{{ DOT_KINDS[name].label }}</span>
+              <span class="min-w-0 truncate text-muted" :title="DOT_KINDS[name].does">{{ DOT_KINDS[name].does }}</span>
+            </li>
+          </ul>
+        </section>
+      </aside>
+    </div>
+
+    <ContextMenu v-if="menu.state.value" v-bind="menu.state.value" label="Evolution" @close="menu.close" />
+  </section>
+</template>

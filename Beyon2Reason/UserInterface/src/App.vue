@@ -43,6 +43,15 @@ const themeStore = useThemeStore()
           <AppIcon name="game" :size="16" />
           Game
         </RouterLink>
+        <RouterLink
+          to="/evolution"
+          data-testid="nav-evolution"
+          class="flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-[13px] text-muted hover:bg-surface-hover hover:text-text"
+          active-class="bg-surface-hover font-semibold !text-text"
+        >
+          <AppIcon name="dna" :size="16" />
+          Evolution
+        </RouterLink>
       </nav>
     </aside>
 

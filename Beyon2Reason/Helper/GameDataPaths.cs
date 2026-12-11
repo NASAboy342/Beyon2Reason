@@ -8,4 +8,7 @@ public static class GameDataPaths
 
     public static string GameRulesFilePath() =>
         Path.Combine(AppContext.BaseDirectory, "GameData", "gameRules.json");
+
+    public static string EvolutionRulesFilePath() =>
+        Path.Combine(AppContext.BaseDirectory, "GameData", "evolutionRules.json");
 }

@@ -19,12 +19,15 @@ serviceCollection.AddSingleton<ISimulationService, SimulationService>();
 serviceCollection.AddSingleton<IUnitDefinitionCatalog>(_ => UnitDefinitionCatalog.LoadFromFile(GameDataPaths.UnitDefinitionsFilePath()));
 serviceCollection.AddSingleton<IGameRulesService>(serviceProvider =>
     GameRulesService.LoadFromFile(GameDataPaths.GameRulesFilePath(), serviceProvider.GetRequiredService<IUnitDefinitionCatalog>()));
+serviceCollection.AddSingleton<IEvolutionRulesService>(_ => EvolutionRulesService.LoadFromFile(GameDataPaths.EvolutionRulesFilePath()));
+serviceCollection.AddSingleton<IEvolutionService, EvolutionService>();
 var serviceProvider = serviceCollection.BuildServiceProvider();
 
 // Load the game data now so a broken data file stops the start with a clear message instead of failing later.
 try
 {
     serviceProvider.GetRequiredService<IGameRulesService>();
+    serviceProvider.GetRequiredService<IEvolutionRulesService>();
 }
 catch (InvalidOperationException exception)
 {
@@ -58,6 +61,7 @@ applicationUrl = $"{baseUrl}/index.html?v={DateTimeOffset.UtcNow.ToUnixTimeSecon
 
 webApplication.MapApplicationEndpoints(serviceProvider.GetRequiredService<IApplicationInformationService>());
 webApplication.MapSimulationEndpoints(serviceProvider.GetRequiredService<ISimulationService>());
+webApplication.MapEvolutionEndpoints(serviceProvider.GetRequiredService<IEvolutionService>());
 webApplication.MapGameEndpoints(serviceProvider.GetRequiredService<IUnitDefinitionCatalog>(), serviceProvider.GetRequiredService<IGameRulesService>());
 
 var window = new PhotinoWindow()

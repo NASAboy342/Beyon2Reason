@@ -23,13 +23,14 @@ export async function withoutIcon(page: Page): Promise<string[]> {
   }, CLICKABLE)
 }
 
-const ROUTES = ['/#/', '/#/simulation', '/#/game?ai=off&fog=off']
+const ROUTES = ['/#/', '/#/simulation', '/#/game?ai=off&fog=off', '/#/evolution']
 
 for (const route of ROUTES) {
   test(`${route}: every clickable has an icon`, async ({ page }) => {
     await page.goto(route)
     await expect(page.getByTestId('app-shell')).toBeVisible()
     if (route.endsWith('simulation')) await expect(page.getByTestId('sim-status')).toHaveAttribute('data-status', /live|paused|offline/, { timeout: 15_000 })
+    if (route.includes('evolution')) await expect(page.getByTestId('evolution-status')).toHaveAttribute('data-status', /live|paused|offline/, { timeout: 15_000 })
     if (route.includes('/game')) await expect(page.getByTestId('game-status')).toHaveAttribute('data-status', /live|paused|offline/, { timeout: 15_000 })
     expect(await withoutIcon(page)).toEqual([])
   })
@@ -41,6 +42,24 @@ test('simulation: the open right-click menu has icons on every item', async ({ p
   await page.getByTestId('sim-canvas').click({ button: 'right', position: { x: 200, y: 200 } })
   await expect(page.getByTestId('context-menu')).toBeVisible()
   expect(await withoutIcon(page)).toEqual([])
+})
+
+test('evolution: every visible clickable is keyboard-focusable (rule 9) and Enter activates a tool button', async ({ page }) => {
+  await page.goto('/#/evolution')
+  await expect(page.getByTestId('evolution-status')).toHaveAttribute('data-status', /live|paused/, { timeout: 15_000 })
+  const notFocusable = await page.evaluate(() => {
+    const bad: string[] = []
+    for (const el of Array.from(document.querySelectorAll<HTMLElement>('button, a[href], [role="menuitem"], [tabindex]'))) {
+      const r = el.getBoundingClientRect()
+      if (r.width === 0 || r.height === 0 || el.hasAttribute('data-icon-exempt')) continue
+      if (el.tabIndex < 0) bad.push(el.getAttribute('data-testid') ?? el.tagName)
+    }
+    return bad
+  })
+  expect(notFocusable).toEqual([])
+  await page.getByTestId('tool-food').focus()
+  await page.keyboard.press('Enter')
+  await expect(page.getByTestId('evolution-canvas')).toHaveAttribute('data-tool', 'food')
 })
 
 test('simulation: every visible clickable is keyboard-focusable (rule 9)', async ({ page }) => {

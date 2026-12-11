@@ -1,0 +1,175 @@
+import { markRaw, ref, shallowRef } from 'vue'
+import { defineStore } from 'pinia'
+import { evoApi, type EvolutionInfo } from '@/services/evoApi'
+import { EvolutionSocket, type EvolutionCommand } from '@/services/evoSocket'
+import type { SocketStatus } from '@/services/simSocket'
+import { EvolutionFrameError, EVOLUTION_VERSION, parseEvolutionFrame, type EvolutionFrame } from '@/helpers/evolutionFrame'
+import { StatsHistory, type EvolutionStats, type HistoryPoint, type OrganismDetail } from '@/helpers/evolutionStats'
+import { toolCommand, type ToolId } from '@/helpers/evolutionTools'
+
+export type EvolutionStatus = 'connecting' | 'live' | 'paused' | 'reconnecting' | 'offline'
+
+const READOUT_INTERVAL_MS = 250
+
+/**
+ * UI state of the evolution view. The newest frame (and the one before it, for blending) is kept outside Vue's reactivity (markRaw):
+ * the canvas reads it every animation frame. What is reactive is the readout (4 times a second), the statistics, the inspected organism and the tool.
+ */
+export const useEvolutionStore = defineStore('evolution', () => {
+  const info = ref<EvolutionInfo | null>(null)
+  const status = ref<EvolutionStatus>('connecting')
+  const error = ref<string | null>(null)
+  const stats = shallowRef<EvolutionStats | null>(null)
+  const history = ref<HistoryPoint[]>([])
+  const historyBuffer = markRaw(new StatsHistory(300))
+  const selectedOrganismId = ref<number | null>(null)
+  const organism = shallowRef<OrganismDetail | null>(null)
+  const tool = ref<ToolId>('select')
+  const speed = ref(1)
+
+  // the readout of the newest frame
+  const paused = ref(false)
+  const tick = ref(0)
+  const dotCount = ref(0)
+  const photonCount = ref(0)
+  const serverTickMs = ref(0)
+  const framesPerSecond = ref(0)
+  const worldWidth = ref(900)
+  const worldHeight = ref(900)
+
+  /** The frames the canvas draws: `latest`, and `previous` with the time each arrived, for blending. Not reactive. */
+  const frames = markRaw({ latest: null as EvolutionFrame | null, previous: null as EvolutionFrame | null, latestAt: 0, previousAt: 0 })
+
+  let socket: EvolutionSocket | null = null
+  let socketStatus: SocketStatus = 'connecting'
+  let timer: ReturnType<typeof setInterval> | null = null
+  let framesSinceReadout = 0
+  let lastReadoutAt = 0
+
+  function updateStatus() {
+    if (socketStatus === 'live') status.value = paused.value ? 'paused' : 'live'
+    else if (socketStatus === 'closed') status.value = 'offline'
+    else status.value = socketStatus
+  }
+
+  function refreshReadout() {
+    const now = performance.now()
+    const frame = frames.latest
+    if (frame) {
+      paused.value = frame.header.paused
+      tick.value = frame.header.tick
+      dotCount.value = frame.header.dotCount
+      photonCount.value = frame.header.photonCount
+      serverTickMs.value = frame.header.lastTickMicros / 1000
+      worldWidth.value = frame.header.worldWidth
+      worldHeight.value = frame.header.worldHeight
+      speed.value = frame.header.speed || 1
+    }
+    framesPerSecond.value = lastReadoutAt === 0 ? 0 : (framesSinceReadout * 1000) / Math.max(1, now - lastReadoutAt)
+    framesSinceReadout = 0
+    lastReadoutAt = now
+    updateStatus()
+  }
+
+  async function start() {
+    if (socket) return
+    error.value = null
+    try {
+      info.value = await evoApi.info()
+    } catch (e) {
+      status.value = 'offline'
+      error.value = `Backend not reachable: ${e instanceof Error ? e.message : String(e)}`
+      return
+    }
+    if (info.value.snapshotVersion !== EVOLUTION_VERSION) {
+      status.value = 'offline'
+      error.value = `The backend sends evolution frame version ${info.value.snapshotVersion}; this UI understands version ${EVOLUTION_VERSION}.`
+      return
+    }
+    worldWidth.value = info.value.worldWidth
+    worldHeight.value = info.value.worldHeight
+
+    socket = new EvolutionSocket({
+      onBinary: (buffer) => {
+        try {
+          const frame = parseEvolutionFrame(buffer)
+          frames.previous = frames.latest
+          frames.previousAt = frames.latestAt
+          frames.latest = frame
+          frames.latestAt = performance.now()
+          framesSinceReadout++
+        } catch (e) {
+          if (e instanceof EvolutionFrameError) error.value = e.message
+          else throw e
+        }
+      },
+      onServerError: (message) => (error.value = message),
+      onStatus: (s) => {
+        socketStatus = s
+        updateStatus()
+        if (s === 'live' && selectedOrganismId.value !== null) socket?.send({ type: 'inspect', organismId: selectedOrganismId.value })
+      },
+      onStats: (next) => {
+        stats.value = next
+        if (historyBuffer.push(next)) history.value = historyBuffer.points.slice()
+      },
+      onOrganism: (detail) => {
+        if (detail.id === selectedOrganismId.value) organism.value = detail
+      },
+    })
+    socket.start()
+    timer = setInterval(refreshReadout, READOUT_INTERVAL_MS)
+  }
+
+  function stop() {
+    if (timer) clearInterval(timer)
+    timer = null
+    socket?.stop()
+    socket = null
+    frames.latest = frames.previous = null
+    stats.value = null
+    historyBuffer.clear()
+    history.value = []
+    selectedOrganismId.value = null
+    organism.value = null
+  }
+
+  function send(command: EvolutionCommand): boolean {
+    const ok = socket?.send(command) ?? false
+    if (!ok) error.value = 'Not connected to the evolution world.'
+    return ok
+  }
+
+  const pause = () => send({ type: 'pause' })
+  const resume = () => send({ type: 'resume' })
+  // Read the newest frame, not the 4 Hz readout, so a quick double press toggles correctly.
+  const togglePause = () => (frames.latest?.header.paused ? resume() : pause())
+  const reset = () => {
+    historyBuffer.clear()
+    history.value = []
+    return send({ type: 'reset' })
+  }
+  const setSpeed = (next: number) => send({ type: 'setSpeed', speed: next })
+
+  function inspect(organismId: number | null) {
+    selectedOrganismId.value = organismId
+    organism.value = null
+    send(organismId === null ? { type: 'inspect' } : { type: 'inspect', organismId })
+  }
+
+  /** The current tool applied at a world point (the picking tool 'select' is done by the canvas, which knows the frame). */
+  function useToolAt(toolId: ToolId, worldX: number, worldY: number): boolean {
+    const command = toolCommand(toolId, worldX, worldY)
+    return command ? send(command) : false
+  }
+
+  const setTool = (next: ToolId) => (tool.value = next)
+  const clearError = () => (error.value = null)
+  const setError = (message: string) => (error.value = message)
+
+  return {
+    info, status, error, stats, history, selectedOrganismId, organism, tool, speed, frames,
+    paused, tick, dotCount, photonCount, serverTickMs, framesPerSecond, worldWidth, worldHeight,
+    start, stop, send, pause, resume, togglePause, reset, setSpeed, inspect, useToolAt, setTool, clearError, setError,
+  }
+})

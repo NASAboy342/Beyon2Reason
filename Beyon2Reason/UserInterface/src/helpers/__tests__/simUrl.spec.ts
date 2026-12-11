@@ -1,11 +1,18 @@
 import { describe, expect, it } from 'vitest'
-import { backoffMs, buildSimUrl } from '../simUrl'
+import { backoffMs, buildEvolutionUrl, buildSimUrl } from '../simUrl'
 import { COUNT_PRESETS, formatCount } from '../presets'
 
 describe('buildSimUrl', () => {
   it('follows the page origin', () => {
     expect(buildSimUrl({ protocol: 'http:', host: 'localhost:5173' })).toBe('ws://localhost:5173/sim')
     expect(buildSimUrl({ protocol: 'https:', host: 'example.test' })).toBe('wss://example.test/sim')
+  })
+})
+
+describe('buildEvolutionUrl', () => {
+  it('follows the page origin, on the /evo path', () => {
+    expect(buildEvolutionUrl({ protocol: 'http:', host: 'localhost:5173' })).toBe('ws://localhost:5173/evo')
+    expect(buildEvolutionUrl({ protocol: 'https:', host: 'example.test' })).toBe('wss://example.test/evo')
   })
 })
 

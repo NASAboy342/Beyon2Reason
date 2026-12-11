@@ -53,6 +53,8 @@ export default defineConfig({
       '/api': { target: 'http://localhost:8000', configure: resolveTargetPerRequest },
       // The simulation WebSocket: same dynamic target, resolved for every upgrade.
       '/sim': { target: 'http://localhost:8000', ws: true, configure: resolveTargetPerRequest },
+      // The evolution world's WebSocket.
+      '/evo': { target: 'http://localhost:8000', ws: true, configure: resolveTargetPerRequest },
     },
   },
   build: {
