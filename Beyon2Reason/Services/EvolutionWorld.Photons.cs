@@ -85,6 +85,8 @@ public partial class EvolutionWorld
             photonCellHead[cell] = photonIndex;
         }
 
+        PushDotsWithPhotons();
+
         foreach (EvolutionDot leaf in dots)
         {
             if (leaf.IsDestroyed || leaf.DotType != EvolutionDotType.Leaf || leaf.Organism is not { IsAlive: true } organism)
@@ -111,6 +113,38 @@ public partial class EvolutionWorld
             }
         }
         RemoveAbsorbedPhotons();
+    }
+
+    /// <summary>
+    /// Light pressure: a photon that passes through a dot (or is absorbed by it) nudges it the way the photon was flying, which is away
+    /// from the entropy source. Slight, but over time it keeps everyone from crowding the source.
+    /// </summary>
+    void PushDotsWithPhotons()
+    {
+        if (rules.PhotonPush <= 0)
+            return;
+        foreach (EvolutionDot dot in dots)
+        {
+            if (dot.IsDestroyed)
+                continue;
+            float reach = dot.Radius + 0.5f;
+            int firstColumn = PhotonCellColumn(dot.PositionX - reach), lastColumn = PhotonCellColumn(dot.PositionX + reach);
+            int firstRow = PhotonCellRow(dot.PositionY - reach), lastRow = PhotonCellRow(dot.PositionY + reach);
+            for (int row = firstRow; row <= lastRow; row++)
+            {
+                for (int column = firstColumn; column <= lastColumn; column++)
+                {
+                    for (int photonIndex = photonCellHead[row * photonGridColumns + column]; photonIndex >= 0; photonIndex = photonNextInCell[photonIndex])
+                    {
+                        if (Square(photonPositionX[photonIndex] - dot.PositionX) + Square(photonPositionY[photonIndex] - dot.PositionY) > reach * reach)
+                            continue;
+                        float impulse = rules.PhotonPush / (dot.Weight * rules.PhotonSpeed);
+                        dot.VelocityX += photonVelocityX[photonIndex] * impulse;
+                        dot.VelocityY += photonVelocityY[photonIndex] * impulse;
+                    }
+                }
+            }
+        }
     }
 
     void RemoveAbsorbedPhotons()

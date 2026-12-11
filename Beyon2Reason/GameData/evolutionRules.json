@@ -15,6 +15,7 @@
   "maximumPhotonCount": 7000,
   "photonSpeed": 36.0,
   "photonEnergy": 0.35,
+  "photonPush": 0.3,
   "photonsPerSourcePerSecond": 70.0,
   "startingEntropySourceCount": 5,
   "maximumEntropySourceCount": 32,

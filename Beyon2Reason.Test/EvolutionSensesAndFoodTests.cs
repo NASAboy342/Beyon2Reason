@@ -176,6 +176,26 @@ public class EvolutionSensesAndFoodTests
     }
 
     [Test]
+    public void LightPushesDotsAwayFromTheSourceAndNothingElseDoes()
+    {
+        float DistanceAfter(float photonPush)
+        {
+            var rules = QuietRules();
+            rules.PhotonPush = photonPush;
+            var world = CreateEmpty(rules);
+            world.AddEntropySource(450, 450);
+            var armor = Spawn(world, Genome((EvolutionDotType.Armor, 0, 0)), 456, 450).Core;
+            AdvanceSeconds(world, 20);
+            return MathF.Sqrt(MathF.Pow(armor.PositionX - 450, 2) + MathF.Pow(armor.PositionY - 450, 2));
+        }
+        float pushed = DistanceAfter(0.3f);
+        float unpushed = DistanceAfter(0);
+        Assert.That(unpushed, Is.EqualTo(6).Within(0.5), "without light pressure a still dot stays");
+        Assert.That(pushed, Is.GreaterThan(unpushed + 3), "with it the dot drifts away from the source");
+        Assert.That(pushed, Is.LessThan(120), "but only slightly");
+    }
+
+    [Test]
     public void ASourceCanBePlacedAndTakenAwayAndThereIsALimit()
     {
         var rules = QuietRules();
