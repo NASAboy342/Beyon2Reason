@@ -161,6 +161,7 @@ export const ICONS = {
   ],
   skull: [path('m12.5 17-.5-1-.5 1h1z'), path('M15 22a1 1 0 0 0 1-1v-1a2 2 0 0 0 1.56-3.25 8 8 0 1 0-11.12 0A2 2 0 0 0 8 20v1a1 1 0 0 0 1 1z'), circle(15, 12, 1), circle(9, 12, 1)],
   drumstick: [path('M15.4 15.63a7.875 6 135 1 1 6.23-6.23 4.5 3.43 135 0 0-6.23 6.23'), path('m8.29 12.71-2.6 2.6a2.5 2.5 0 1 0-1.65 4.65A2.5 2.5 0 1 0 8.35 18.3l2.59-2.59')],
+  panelLeft: [rect(3, 3, 18, 18, 2), line(9, 3, 9, 21)],
 } satisfies Record<string, IconShape[]>
 
 export type IconName = keyof typeof ICONS

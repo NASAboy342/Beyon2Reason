@@ -116,8 +116,8 @@ public partial class EvolutionWorld
     }
 
     /// <summary>
-    /// Light pressure: a photon that passes through a dot (or is absorbed by it) nudges it the way the photon was flying, which is away
-    /// from the entropy source. Slight, but over time it keeps everyone from crowding the source.
+    /// Light pressure on leaves only: a photon that touches a leaf (and is absorbed by it) nudges the leaf the way the photon was flying,
+    /// which is away from the entropy source. Every other dot type feels nothing. Over time it keeps plants from crowding the source.
     /// </summary>
     void PushDotsWithPhotons()
     {
@@ -125,7 +125,7 @@ public partial class EvolutionWorld
             return;
         foreach (EvolutionDot dot in dots)
         {
-            if (dot.IsDestroyed)
+            if (dot.IsDestroyed || dot.DotType != EvolutionDotType.Leaf)
                 continue;
             float reach = dot.Radius + 0.5f;
             int firstColumn = PhotonCellColumn(dot.PositionX - reach), lastColumn = PhotonCellColumn(dot.PositionX + reach);

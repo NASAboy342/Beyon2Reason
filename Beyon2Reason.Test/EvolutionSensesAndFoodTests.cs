@@ -176,23 +176,24 @@ public class EvolutionSensesAndFoodTests
     }
 
     [Test]
-    public void LightPushesDotsAwayFromTheSourceAndNothingElseDoes()
+    public void LightPushesLeavesAwayFromTheSourceAndOtherDotsFeelNothing()
     {
-        float DistanceAfter(float photonPush)
+        float DistanceAfter(EvolutionDotType dotType, float photonPush)
         {
             var rules = QuietRules();
             rules.PhotonPush = photonPush;
             var world = CreateEmpty(rules);
             world.AddEntropySource(450, 450);
-            var armor = Spawn(world, Genome((EvolutionDotType.Armor, 0, 0)), 456, 450).Core;
+            var dot = Spawn(world, Genome((dotType, 0, 0)), 456, 450).Slots[1]!;
+            dot.PositionX = 456; dot.PositionY = 450;
             AdvanceSeconds(world, 20);
-            return MathF.Sqrt(MathF.Pow(armor.PositionX - 450, 2) + MathF.Pow(armor.PositionY - 450, 2));
+            return MathF.Sqrt(MathF.Pow(dot.PositionX - 450, 2) + MathF.Pow(dot.PositionY - 450, 2));
         }
-        float pushed = DistanceAfter(0.3f);
-        float unpushed = DistanceAfter(0);
-        Assert.That(unpushed, Is.EqualTo(6).Within(0.5), "without light pressure a still dot stays");
-        Assert.That(pushed, Is.GreaterThan(unpushed + 3), "with it the dot drifts away from the source");
-        Assert.That(pushed, Is.LessThan(120), "but only slightly");
+        float leafPushed = DistanceAfter(EvolutionDotType.Leaf, 0.8f);
+        float leafAlone = DistanceAfter(EvolutionDotType.Leaf, 0);
+        Assert.That(leafPushed, Is.GreaterThan(leafAlone + 3), "a leaf drifts away from the source");
+        foreach (var dotType in new[] { EvolutionDotType.Armor, EvolutionDotType.Wood, EvolutionDotType.Mouth, EvolutionDotType.Fat })
+            Assert.That(DistanceAfter(dotType, 0.8f), Is.EqualTo(DistanceAfter(dotType, 0)).Within(0.01), $"{dotType} feels nothing");
     }
 
     [Test]

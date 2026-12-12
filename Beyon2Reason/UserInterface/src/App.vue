@@ -1,59 +1,29 @@
 <script setup lang="ts">
-import { RouterLink, RouterView } from 'vue-router'
+import { RouterView } from 'vue-router'
 import AppIcon from '@/components/icons/AppIcon.vue'
+import AppSidebar, { type SidebarItem } from '@/components/layout/AppSidebar.vue'
+import { useSidebarCollapse } from '@/components/layout/useSidebarCollapse'
+import { sidebarColumn } from '@/helpers/sidebarCollapse'
 import { useThemeStore } from '@/stores/theme'
 
 const themeStore = useThemeStore()
+const sidebar = useSidebarCollapse('beyon2reason-sidebar-collapsed')
+
+const items: SidebarItem[] = [
+  { to: '/', label: 'Home', icon: 'dashboard', testId: 'nav-home' },
+  { to: '/simulation', label: 'Simulation', icon: 'network', testId: 'nav-simulation' },
+  { to: '/game', label: 'Game', icon: 'game', testId: 'nav-game' },
+  { to: '/evolution', label: 'Evolution', icon: 'dna', testId: 'nav-evolution' },
+]
 </script>
 
 <template>
-  <div class="grid min-h-full grid-cols-[220px_minmax(0,1fr)]" data-testid="app-shell">
-    <aside class="sticky top-0 flex h-screen flex-col border-r border-border bg-surface px-4 py-7">
-      <div class="flex items-center gap-2.5 px-2.5 pb-7 text-[15px] font-bold tracking-tight">
-        <span class="grid h-[30px] w-[30px] place-items-center rounded-[9px] bg-text text-bg">
-          <AppIcon name="layers" :size="16" />
-        </span>
-        Beyon2Reason
-      </div>
-      <nav class="flex flex-col gap-0.5" aria-label="Main">
-        <RouterLink
-          to="/"
-          data-testid="nav-home"
-          class="flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-[13px] text-muted hover:bg-surface-hover hover:text-text"
-          active-class="bg-surface-hover font-semibold !text-text"
-        >
-          <AppIcon name="dashboard" :size="16" />
-          Home
-        </RouterLink>
-        <RouterLink
-          to="/simulation"
-          data-testid="nav-simulation"
-          class="flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-[13px] text-muted hover:bg-surface-hover hover:text-text"
-          active-class="bg-surface-hover font-semibold !text-text"
-        >
-          <AppIcon name="network" :size="16" />
-          Simulation
-        </RouterLink>
-        <RouterLink
-          to="/game"
-          data-testid="nav-game"
-          class="flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-[13px] text-muted hover:bg-surface-hover hover:text-text"
-          active-class="bg-surface-hover font-semibold !text-text"
-        >
-          <AppIcon name="game" :size="16" />
-          Game
-        </RouterLink>
-        <RouterLink
-          to="/evolution"
-          data-testid="nav-evolution"
-          class="flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-[13px] text-muted hover:bg-surface-hover hover:text-text"
-          active-class="bg-surface-hover font-semibold !text-text"
-        >
-          <AppIcon name="dna" :size="16" />
-          Evolution
-        </RouterLink>
-      </nav>
-    </aside>
+  <div
+    class="grid min-h-full transition-[grid-template-columns] duration-150"
+    :style="{ gridTemplateColumns: `${sidebarColumn(sidebar.collapsed.value)} minmax(0, 1fr)` }"
+    data-testid="app-shell"
+  >
+    <AppSidebar brand="Beyon2Reason" brand-icon="layers" :items="items" :collapsed="sidebar.collapsed.value" @toggle="sidebar.toggle" />
 
     <div class="min-w-0">
       <header class="flex items-center justify-end gap-2 px-8 pt-6">
