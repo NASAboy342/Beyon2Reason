@@ -55,7 +55,7 @@ public class EvolutionWorldInvariantTests
         }
     }
 
-    static void AssertInvariants(EvolutionWorld world)
+    public static void AssertInvariants(EvolutionWorld world)
     {
         var rules = world.Rules;
         foreach (var dot in world.Dots)

@@ -42,7 +42,7 @@ public class EvolutionRules
     public float PhotonSpeed { get; set; } = 36;
     public float PhotonEnergy { get; set; } = 0.35f;
     /// <summary>Speed a dot gains (divided by its weight) from every photon that passes through it, in the photon's direction: light pressure, so nothing can sit on an entropy source.</summary>
-    public float PhotonPush { get; set; } = 0.3f;
+    public float PhotonPush { get; set; } = 0.8f;
     public float PhotonsPerSourcePerSecond { get; set; } = 70;
     public int StartingEntropySourceCount { get; set; } = 5;
     public int MaximumEntropySourceCount { get; set; } = 32;

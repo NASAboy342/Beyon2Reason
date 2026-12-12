@@ -7,8 +7,17 @@ async function openEvolution(page: Page) {
   await page.goto('/#/evolution')
   await expect(page.getByTestId('evolution-status')).toHaveAttribute('data-status', /live|paused/, { timeout: 15_000 })
   if ((await page.getByTestId('evolution-status').getAttribute('data-status')) === 'paused') await page.getByTestId('pause-toggle').click()
+  await page.getByTestId('speed-1').click()
   await page.getByTestId('reset').click()
   await expect(page.getByTestId('stat-organisms')).toContainText(/\d/, { timeout: 8000 })
+}
+
+/** Pauses or resumes and waits until the page shows it, so the next step never races the world. */
+async function setPaused(page: Page, paused: boolean) {
+  const status = page.getByTestId('evolution-status')
+  const want = paused ? 'paused' : 'live'
+  if ((await status.getAttribute('data-status')) !== want) await page.getByTestId('pause-toggle').click()
+  await expect(status).toHaveAttribute('data-status', want, { timeout: 5000 })
 }
 
 test.beforeEach(async ({ page }) => {
@@ -52,25 +61,24 @@ test('speed runs the world faster', async ({ page }) => {
 })
 
 test('dropping a plant with the Plant tool adds an organism', async ({ page }) => {
-  await page.getByTestId('pause-toggle').click() // a still world: the count only changes by our click
+  await setPaused(page, true) // a still world: the count only changes by our click
   const before = await numberOf(page.getByTestId('stat-organisms').locator('dd'))
   await page.getByTestId('tool-plant').click()
   await expect(page.getByTestId('evolution-canvas')).toHaveAttribute('data-tool', 'plant')
   await page.getByTestId('evolution-canvas').click({ position: { x: 150, y: 150 } })
-  await page.getByTestId('pause-toggle').click()
+  await setPaused(page, false)
   await expect.poll(() => numberOf(page.getByTestId('stat-organisms').locator('dd')), { timeout: 8000 }).toBeGreaterThan(before)
 })
 
 test('clicking an organism inspects it and the inspector can be closed', async ({ page }) => {
-  await page.getByTestId('pause-toggle').click()
+  await setPaused(page, true)
   await page.getByTestId('tool-grazer').click()
   const canvas = page.getByTestId('evolution-canvas')
   await canvas.click({ position: { x: 200, y: 200 } })
   await page.getByTestId('tool-select').click()
-  await page.getByTestId('pause-toggle').click()
-  await page.getByTestId('pause-toggle').click()
+  await setPaused(page, false)
   await page.waitForTimeout(400)
-  await page.getByTestId('pause-toggle').click()
+  await setPaused(page, true)
   await canvas.click({ position: { x: 200, y: 200 } })
   await expect(page.getByTestId('organism-inspector')).toBeVisible({ timeout: 5000 })
   await expect(page.getByTestId('inspector-energy')).toBeVisible({ timeout: 5000 })
@@ -108,4 +116,54 @@ test('the overlay is decorative and the other views still work', async ({ page }
   await expect(page.getByTestId('sim-status')).toHaveAttribute('data-status', /live|paused/, { timeout: 15_000 })
   await page.getByTestId('nav-evolution').click()
   await expect(page.getByTestId('evolution-status')).toHaveAttribute('data-status', /live|paused/, { timeout: 15_000 })
+})
+
+test('save a world, change it, continue the save, delete it (the backend runs on a temp data folder)', async ({ page }) => {
+  const name = `e2e ${Date.now()}`
+  const id = name.replace(/[^a-z0-9_]+/g, '-')
+  await setPaused(page, true) // a still world: the count only changes by our actions
+  const organisms = () => numberOf(page.getByTestId('stat-organisms').locator('dd'))
+  await expect.poll(organisms, { timeout: 8000 }).toBeGreaterThan(50)
+  const saved = await organisms()
+
+  await page.getByTestId('save-name').fill(name)
+  await page.getByTestId('save-world').click()
+  await expect(page.getByTestId('saves-notice')).toContainText('Saved', { timeout: 8000 })
+  await expect(page.getByTestId(`save-${id}`)).toBeVisible()
+
+  // change the world (six more plants), then continue the save
+  await page.getByTestId('tool-plant').click()
+  const canvas = page.getByTestId('evolution-canvas')
+  for (const [x, y] of [[100, 100], [300, 100], [100, 300], [300, 300], [200, 200], [400, 400]]) await canvas.click({ position: { x, y } })
+  await setPaused(page, false) // run a moment so the statistics report the change
+  await page.waitForTimeout(600)
+  await setPaused(page, true)
+  await expect.poll(organisms, { timeout: 8000 }).toBeGreaterThanOrEqual(saved + 3)
+
+  await page.getByTestId(`load-${id}`).click()
+  await expect(page.getByTestId('saves-notice')).toContainText('Continuing', { timeout: 10_000 })
+  await expect.poll(organisms, { timeout: 8000 }).toBe(saved)
+
+  // deleting asks first
+  await page.getByTestId(`delete-${id}`).click()
+  await expect(page.getByTestId(`save-${id}`)).toBeVisible()
+  await page.getByTestId(`delete-${id}`).click()
+  await expect(page.getByTestId(`save-${id}`)).toHaveCount(0, { timeout: 8000 })
+})
+
+test('a save row has a right-click menu with an icon on every item', async ({ page }) => {
+  const name = `menu ${Date.now()}`
+  const id = name.replace(/[^a-z0-9_]+/g, '-')
+  await page.getByTestId('save-name').fill(name)
+  await page.getByTestId('save-world').click()
+  await expect(page.getByTestId(`save-${id}`)).toBeVisible({ timeout: 8000 })
+  await page.getByTestId(`save-${id}`).click({ button: 'right' })
+  const menu = page.getByTestId('context-menu')
+  await expect(menu.getByRole('menuitem', { name: /Continue/ })).toBeVisible()
+  await expect(menu.getByRole('menuitem', { name: /Delete/ })).toBeVisible()
+  expect(await menu.locator('[role=menuitem]:not(:has(svg[data-icon]))').count()).toBe(0)
+  await page.keyboard.press('Escape')
+  await page.getByTestId(`delete-${id}`).click()
+  await page.getByTestId(`delete-${id}`).click()
+  await expect(page.getByTestId(`save-${id}`)).toHaveCount(0, { timeout: 8000 })
 })

@@ -47,4 +47,13 @@ public interface IEvolutionService
 
     /// <exception cref="ArgumentException">The count is not between 1 and 50, or the point is outside the world.</exception>
     void DropFood(float positionX, float positionY, int count);
+
+    /// <summary>Copies the whole world (taken on the tick thread, between two ticks) so it can be saved.</summary>
+    Task<EvolutionWorldState> CaptureStateAsync();
+
+    /// <summary>
+    /// Replaces the running world by a saved one (applied between two ticks). Completes with <see cref="InvalidOperationException"/>
+    /// when the state does not fit; the running world is then untouched.
+    /// </summary>
+    Task RestoreStateAsync(EvolutionWorldState state);
 }

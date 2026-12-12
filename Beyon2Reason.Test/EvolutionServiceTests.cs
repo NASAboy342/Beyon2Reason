@@ -263,3 +263,35 @@ public class EvolutionEndpointCommandTests
         inspectingClient.Received().Inspect(null);
     }
 }
+
+public class EvolutionPausedReportTests
+{
+    [Test]
+    public async Task APausedWorldStillReportsWhatAnActionChanged()
+    {
+        using var service = new EvolutionService(new EvolutionRulesService(new EvolutionRules { StartingPlantCount = 5, StartingGrazerCount = 0, StartingHunterCount = 0 }));
+        using var subscription = service.Subscribe();
+        service.Pause();
+        await Task.Delay(300);
+        subscription.TryDequeueNotification(out _);
+
+        service.SpawnOrganism("plant", 450, 450);
+        // Same wait as the endpoint's sender: wake on a frame, then take the notifications that are waiting. No tick runs while paused.
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        long after = 0;
+        int organisms = 5;
+        while (organisms == 5 && !timeout.IsCancellationRequested)
+        {
+            await service.WaitForFrameAsync(after, timeout.Token);
+            if (service.TryAcquireLatestFrame(after, out var lease))
+            {
+                after = lease.SequenceNumber;
+                lease.Dispose();
+            }
+            while (subscription.TryDequeueNotification(out string json))
+                if (JObject.Parse(json)["type"]!.Value<string>() == "evolution")
+                    organisms = JObject.Parse(json)["organisms"]!.Value<int>();
+        }
+        Assert.That(organisms, Is.EqualTo(6));
+    }
+}

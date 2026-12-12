@@ -1,6 +1,6 @@
 import { markRaw, ref, shallowRef } from 'vue'
 import { defineStore } from 'pinia'
-import { evoApi, type EvolutionInfo } from '@/services/evoApi'
+import { evoApi, type EvolutionInfo, type EvolutionSave } from '@/services/evoApi'
 import { EvolutionSocket, type EvolutionCommand } from '@/services/evoSocket'
 import type { SocketStatus } from '@/services/simSocket'
 import { EvolutionFrameError, EVOLUTION_VERSION, parseEvolutionFrame, type EvolutionFrame } from '@/helpers/evolutionFrame'
@@ -26,6 +26,11 @@ export const useEvolutionStore = defineStore('evolution', () => {
   const organism = shallowRef<OrganismDetail | null>(null)
   const tool = ref<ToolId>('select')
   const speed = ref(1)
+  const saves = ref<EvolutionSave[]>([])
+  /** True while a save, load or delete is in progress (the buttons wait). */
+  const savesBusy = ref(false)
+  /** The last thing the saves panel did, in words; `at` changes with every one. */
+  const notice = shallowRef<{ text: string; at: number } | null>(null)
 
   // the readout of the newest frame
   const paused = ref(false)
@@ -93,11 +98,13 @@ export const useEvolutionStore = defineStore('evolution', () => {
       onBinary: (buffer) => {
         try {
           const frame = parseEvolutionFrame(buffer)
+          const isFirstFrame = frames.latest === null
           frames.previous = frames.latest
           frames.previousAt = frames.latestAt
           frames.latest = frame
           frames.latestAt = performance.now()
           framesSinceReadout++
+          if (isFirstFrame) refreshReadout() // so a world that is paused shows as paused at once, not after the next readout
         } catch (e) {
           if (e instanceof EvolutionFrameError) error.value = e.message
           else throw e
@@ -119,6 +126,7 @@ export const useEvolutionStore = defineStore('evolution', () => {
     })
     socket.start()
     timer = setInterval(refreshReadout, READOUT_INTERVAL_MS)
+    void refreshSaves()
   }
 
   function stop() {
@@ -163,13 +171,55 @@ export const useEvolutionStore = defineStore('evolution', () => {
     return command ? send(command) : false
   }
 
+  async function refreshSaves() {
+    try {
+      saves.value = await evoApi.saves()
+    } catch (e) {
+      error.value = e instanceof Error ? e.message : String(e)
+    }
+  }
+
+  /** Runs one saves action; the buttons wait meanwhile and a failure shows as the error banner. */
+  async function withSaves(action: () => Promise<string>): Promise<boolean> {
+    if (savesBusy.value) return false
+    savesBusy.value = true
+    try {
+      notice.value = { text: await action(), at: performance.now() }
+      await refreshSaves()
+      return true
+    } catch (e) {
+      error.value = e instanceof Error ? e.message : String(e)
+      return false
+    } finally {
+      savesBusy.value = false
+    }
+  }
+
+  const saveWorld = (name: string) => withSaves(async () => `Saved “${(await evoApi.save(name)).name}”.`)
+
+  /** The saved world replaces the running one; the curves start again from it and the inspector is closed. */
+  const loadSave = (save: EvolutionSave) =>
+    withSaves(async () => {
+      await evoApi.load(save.id)
+      historyBuffer.clear()
+      history.value = []
+      inspect(null)
+      return `Continuing “${save.name}”.`
+    })
+
+  const deleteSave = (save: EvolutionSave) =>
+    withSaves(async () => {
+      await evoApi.remove(save.id)
+      return `Deleted “${save.name}”.`
+    })
+
   const setTool = (next: ToolId) => (tool.value = next)
   const clearError = () => (error.value = null)
   const setError = (message: string) => (error.value = message)
 
   return {
-    info, status, error, stats, history, selectedOrganismId, organism, tool, speed, frames,
+    info, status, error, stats, history, saves, savesBusy, notice, selectedOrganismId, organism, tool, speed, frames,
     paused, tick, dotCount, photonCount, serverTickMs, framesPerSecond, worldWidth, worldHeight,
-    start, stop, send, pause, resume, togglePause, reset, setSpeed, inspect, useToolAt, setTool, clearError, setError,
+    start, stop, refreshSaves, saveWorld, loadSave, deleteSave, send, pause, resume, togglePause, reset, setSpeed, inspect, useToolAt, setTool, clearError, setError,
   }
 })

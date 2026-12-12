@@ -32,7 +32,16 @@ for (const route of ROUTES) {
     if (route.endsWith('simulation')) await expect(page.getByTestId('sim-status')).toHaveAttribute('data-status', /live|paused|offline/, { timeout: 15_000 })
     if (route.includes('evolution')) await expect(page.getByTestId('evolution-status')).toHaveAttribute('data-status', /live|paused|offline/, { timeout: 15_000 })
     if (route.includes('/game')) await expect(page.getByTestId('game-status')).toHaveAttribute('data-status', /live|paused|offline/, { timeout: 15_000 })
+    if (route.includes('evolution')) {
+      await page.getByTestId('save-name').fill('icon audit')
+      await page.getByTestId('save-world').click()
+      await expect(page.getByTestId('save-icon-audit')).toBeVisible({ timeout: 8000 })
+    }
     expect(await withoutIcon(page)).toEqual([])
+    if (route.includes('evolution')) {
+      await page.getByTestId('delete-icon-audit').click()
+      await page.getByTestId('delete-icon-audit').click()
+    }
   })
 }
 

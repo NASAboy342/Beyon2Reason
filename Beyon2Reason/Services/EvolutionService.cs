@@ -125,6 +125,32 @@ public sealed class EvolutionService : IEvolutionService, IDisposable
         Enqueue(() => world.DropFood(positionX, positionY, count));
     }
 
+    public Task<EvolutionWorldState> CaptureStateAsync() => RunOnTickThread(() => world.ExportState());
+
+    public Task RestoreStateAsync(EvolutionWorldState state) => RunOnTickThread(() =>
+    {
+        world.RestoreState(state);
+        return true;
+    });
+
+    /// <summary>Runs something on the tick thread, between two ticks, and hands its result (or its failure) back to the caller.</summary>
+    Task<T> RunOnTickThread<T>(Func<T> work)
+    {
+        var completion = new TaskCompletionSource<T>(TaskCreationOptions.RunContinuationsAsynchronously);
+        Enqueue(() =>
+        {
+            try
+            {
+                completion.SetResult(work());
+            }
+            catch (Exception exception)
+            {
+                completion.SetException(exception);
+            }
+        });
+        return completion.Task;
+    }
+
     void RequireInsideWorld(float positionX, float positionY)
     {
         if (!(positionX >= 0 && positionX <= rules.WorldWidth && positionY >= 0 && positionY <= rules.WorldHeight))
@@ -251,10 +277,12 @@ public sealed class EvolutionService : IEvolutionService, IDisposable
                 worldAdvanced = true;
             }
 
-            if (worldAdvanced || hasUnpublishedChange)
-                PublishFrame();
+            // Notifications first: a sender wakes when the frame is published and sends whatever notifications are waiting then.
+            // Published the other way round, a paused world's report would sit unsent until the next frame, which never comes.
             if (hasUnpublishedChange || (worldAdvanced && world.TickNumber % TicksBetweenStatistics < ticksPerFrame))
                 PublishNotifications();
+            if (worldAdvanced || hasUnpublishedChange)
+                PublishFrame();
             hasUnpublishedChange = false;
 
             lastTickDurationMicroseconds = (uint)((Stopwatch.GetTimestamp() - tickStart) * 1_000_000 / Stopwatch.Frequency);

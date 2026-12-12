@@ -8,6 +8,8 @@ import { useContextMenu } from '@/components/context-menu/useContextMenu'
 import EvolutionCanvas from '@/components/evolution/EvolutionCanvas.vue'
 import EvolutionStatsPanel from '@/components/evolution/EvolutionStatsPanel.vue'
 import OrganismInspector from '@/components/evolution/OrganismInspector.vue'
+import EvolutionSavesPanel from '@/components/evolution/EvolutionSavesPanel.vue'
+import { defaultSaveName } from '@/helpers/evolutionStats'
 import { DOT_KINDS, DOT_TYPES } from '@/helpers/evolutionKinds'
 import { findSourceAt } from '@/helpers/evolutionFrame'
 import { SPEEDS, TOOLS, type ToolId } from '@/helpers/evolutionTools'
@@ -70,6 +72,7 @@ function openMenu(event: MouseEvent) {
       { id: 'drop-food', label: 'Drop food here', icon: 'drumstick', shortcut: 'F', run: at('food') },
       { id: 'smite', label: 'Disaster here', icon: 'flame', shortcut: 'D', danger: true, run: at('smite') },
       { id: 'pause', label: evolution.paused ? 'Resume' : 'Pause', icon: evolution.paused ? 'play' : 'pause', shortcut: 'Space', separatorBefore: true, run: () => evolution.togglePause() },
+      { id: 'save', label: 'Save world', icon: 'save', run: () => evolution.saveWorld(defaultSaveName()) },
       { id: 'reset', label: 'New world', icon: 'refresh', shortcut: 'R', run: () => evolution.reset() },
       { id: 'fit', label: 'Fit view', icon: 'maximize', shortcut: '0', run: fit },
     ]) as MenuItem[],
@@ -240,6 +243,14 @@ function openMenu(event: MouseEvent) {
           :organism-id="evolution.selectedOrganismId"
           :detail="evolution.organism"
           @close="evolution.inspect(null)"
+        />
+        <EvolutionSavesPanel
+          :saves="evolution.saves"
+          :busy="evolution.savesBusy"
+          :notice="evolution.notice?.text ?? null"
+          @save="evolution.saveWorld($event)"
+          @load="evolution.loadSave($event)"
+          @delete="evolution.deleteSave($event)"
         />
         <EvolutionStatsPanel :stats="evolution.stats" :history="evolution.history" />
         <section class="flex flex-col gap-1.5 rounded-card border border-border bg-surface p-3 shadow-card" data-testid="evolution-legend">

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { DOT_TYPES } from '../evolutionKinds'
-import { formatDuration, parseEvolutionStats, parseOrganismDetail, StatsHistory, type EvolutionStats } from '../evolutionStats'
+import { defaultSaveName, formatBytes, formatDuration, formatSavedAt, parseEvolutionStats, parseOrganismDetail, StatsHistory, type EvolutionStats } from '../evolutionStats'
 
 const frame = {
   type: 'evolution', tick: 900, seconds: 30, organisms: 120, species: 4, dots: 1000, photons: 2500, entropySources: 5,
@@ -73,5 +73,26 @@ describe('formatDuration', () => {
     expect(formatDuration(59.9)).toBe('59s')
     expect(formatDuration(125)).toBe('2m 05s')
     expect(formatDuration(-3)).toBe('0s')
+  })
+})
+
+describe('saves helpers', () => {
+  it('formatBytes reads KB and MB', () => {
+    expect(formatBytes(10)).toBe('1 KB')
+    expect(formatBytes(2048)).toBe('2 KB')
+    expect(formatBytes(3.5 * 1024 * 1024)).toBe('3.5 MB')
+  })
+
+  it('formatSavedAt says how long ago, treating a time without zone as UTC', () => {
+    const now = Date.parse('2026-12-12T12:00:00Z')
+    expect(formatSavedAt('2026-12-12T11:59:40Z', now)).toBe('just now')
+    expect(formatSavedAt('2026-12-12T11:55:00', now)).toBe('5 min ago')
+    expect(formatSavedAt('2026-12-12T09:00:00Z', now)).toBe('3 h ago')
+    expect(formatSavedAt('2026-12-01T09:00:00Z', now)).toMatch(/Dec/)
+    expect(formatSavedAt('garbage', now)).toBe('')
+  })
+
+  it('defaultSaveName is the time of day', () => {
+    expect(defaultSaveName(new Date(2026, 11, 12, 9, 5))).toBe('World 09:05')
   })
 })

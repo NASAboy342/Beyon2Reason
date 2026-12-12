@@ -175,3 +175,21 @@ export const formatDuration = (seconds: number): string => {
   const minutes = Math.floor(whole / 60)
   return minutes > 0 ? `${minutes}m ${String(whole % 60).padStart(2, '0')}s` : `${whole}s`
 }
+
+export const formatBytes = (bytes: number): string =>
+  bytes >= 1024 * 1024 ? `${(bytes / (1024 * 1024)).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1024))} KB`
+
+/** "just now", "5 min ago", "3 h ago", or the date for anything older than a day. */
+export function formatSavedAt(savedAtUtc: string, now: number = Date.now()): string {
+  const saved = Date.parse(savedAtUtc.endsWith('Z') ? savedAtUtc : `${savedAtUtc}Z`)
+  if (!Number.isFinite(saved)) return ''
+  const minutes = Math.max(0, Math.floor((now - saved) / 60000))
+  if (minutes < 1) return 'just now'
+  if (minutes < 60) return `${minutes} min ago`
+  if (minutes < 60 * 24) return `${Math.floor(minutes / 60)} h ago`
+  return new Date(saved).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })
+}
+
+/** A name for a save the user did not name: "World 14:32". */
+export const defaultSaveName = (now: Date = new Date()): string =>
+  `World ${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`

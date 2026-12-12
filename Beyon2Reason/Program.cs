@@ -2,6 +2,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Beyon2Reason.Api;
 using Beyon2Reason.Helper;
 using Beyon2Reason.Models;
+using Beyon2Reason.Repositories;
 using Beyon2Reason.Services;
 using Photino.NET;
 using Photino.NET.Server;
@@ -21,6 +22,8 @@ serviceCollection.AddSingleton<IGameRulesService>(serviceProvider =>
     GameRulesService.LoadFromFile(GameDataPaths.GameRulesFilePath(), serviceProvider.GetRequiredService<IUnitDefinitionCatalog>()));
 serviceCollection.AddSingleton<IEvolutionRulesService>(_ => EvolutionRulesService.LoadFromFile(GameDataPaths.EvolutionRulesFilePath()));
 serviceCollection.AddSingleton<IEvolutionService, EvolutionService>();
+serviceCollection.AddSingleton<IEvolutionSaveRepository>(_ => new EvolutionSaveRepository(DataDirectory.EvolutionSavesPath()));
+serviceCollection.AddSingleton<IEvolutionSaveService, EvolutionSaveService>();
 var serviceProvider = serviceCollection.BuildServiceProvider();
 
 // Load the game data now so a broken data file stops the start with a clear message instead of failing later.
@@ -62,6 +65,7 @@ applicationUrl = $"{baseUrl}/index.html?v={DateTimeOffset.UtcNow.ToUnixTimeSecon
 webApplication.MapApplicationEndpoints(serviceProvider.GetRequiredService<IApplicationInformationService>());
 webApplication.MapSimulationEndpoints(serviceProvider.GetRequiredService<ISimulationService>());
 webApplication.MapEvolutionEndpoints(serviceProvider.GetRequiredService<IEvolutionService>());
+webApplication.MapEvolutionSaveEndpoints(serviceProvider.GetRequiredService<IEvolutionSaveService>());
 webApplication.MapGameEndpoints(serviceProvider.GetRequiredService<IUnitDefinitionCatalog>(), serviceProvider.GetRequiredService<IGameRulesService>());
 
 var window = new PhotinoWindow()
