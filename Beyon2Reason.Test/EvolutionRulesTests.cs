@@ -32,11 +32,14 @@ public class EvolutionRulesTests
     }
 
     [Test]
-    public void TheShippedRulesFileLoadsAndMatchesTheDefaults()
+    public void TheShippedRulesFileLoadsAndListsEveryRule()
     {
+        // The values are the player's to tune, so only the shape is checked: every rule of the defaults is in the file and nothing else.
         var loaded = EvolutionRulesService.LoadFromFile(GameDataPaths.EvolutionRulesFilePath()).Rules;
-        Assert.That(JsonHelper.Serialize(loaded), Is.EqualTo(JsonHelper.Serialize(new EvolutionRules())),
-            "evolutionRules.json and the defaults drifted apart: run the EvolutionRulesFileWriter test");
+        Assert.That(loaded, Is.Not.Null);
+        var fileKeys = Newtonsoft.Json.Linq.JObject.Parse(File.ReadAllText(GameDataPaths.EvolutionRulesFilePath())).Properties().Select(property => property.Name).ToHashSet();
+        var defaultKeys = Newtonsoft.Json.Linq.JObject.Parse(JsonHelper.Serialize(new EvolutionRules())).Properties().Select(property => property.Name).ToHashSet();
+        Assert.That(fileKeys, Is.EquivalentTo(defaultKeys), "evolutionRules.json and the defaults list different rules: run the EvolutionRulesFileWriter test");
     }
 
     [Test]

@@ -65,6 +65,7 @@ A second, separate simulation: organisms of soft-bonded dots that eat, think, co
 ## Feature log
 | Date | Feature | Notes |
 |---|---|---|
+| 2026-12-12 | Fix: saves that could not load | A dot whose parent was destroyed kept a stale pointer and was saved with a parent id that no longer exists, so the load refused the whole save ("dot N hangs on a dot that is not saved"). Now saved as no parent, and a missing parent on load means an orphan (older saves load). |
 | 2026-12-12 | Evolution saves | JSON file per save, `/api/evo/saves`; see "Saving and loading" above. 34 new tests (state round trip, damaged saves, repository, service, HTTP). |
 | 2026-12-11 | Evolution world | See the "Evolution world" section: `EvolutionWorld`, `EvolutionService`, `/evo`, `GET /api/evo/info`, `GameData/evolutionRules.json`. 99 new tests (rules, genome, brain, physics, life, senses, invariants, frame layout, service, real WebSocket). |
 | 2026-12-01 | Skeleton | `GET /api/health`, `GET /api/app/version` |

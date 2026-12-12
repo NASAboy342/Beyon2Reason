@@ -34,7 +34,8 @@ public partial class EvolutionWorld
                 Id = dot.Id,
                 DotType = (int)dot.DotType,
                 OrganismId = dot.Organism?.Id ?? 0,
-                ParentDotId = dot.Parent?.Id ?? 0,
+                // A dot whose parent was destroyed keeps the stale pointer until the core regrows the parent; the bond is gone, so it is saved as none.
+                ParentDotId = dot.Parent is { IsDestroyed: false } ? dot.Parent.Id : 0,
                 NodeIndex = dot.NodeIndex,
                 RestAngle = dot.RestAngle,
                 PositionX = dot.PositionX,
@@ -191,8 +192,8 @@ public partial class EvolutionWorld
             dots.Add(dot);
         }
         foreach (EvolutionDotState dotState in state.Dots)
-            if (dotState.ParentDotId != 0)
-                dotsById[dotState.Id].Parent = dotsById[dotState.ParentDotId];
+            if (dotState.ParentDotId != 0 && dotsById.TryGetValue(dotState.ParentDotId, out EvolutionDot? parent))
+                dotsById[dotState.Id].Parent = parent; // a parent that is not saved (older saves kept pointers to destroyed dots) means no bond
 
         foreach (EvolutionOrganismState organismState in state.Organisms)
         {
@@ -250,7 +251,6 @@ public partial class EvolutionWorld
         foreach (EvolutionDotState dot in state.Dots)
         {
             Require(dot.OrganismId == 0 || organismIds.Contains(dot.OrganismId), $"dot {dot.Id} belongs to an organism that is not saved.");
-            Require(dot.ParentDotId == 0 || dotIds.Contains(dot.ParentDotId), $"dot {dot.Id} hangs on a dot that is not saved.");
         }
         foreach (EvolutionOrganismState organism in state.Organisms)
         {

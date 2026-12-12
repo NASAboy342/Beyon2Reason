@@ -118,7 +118,6 @@ public class EvolutionWorldStateTests
 
         var cases = new Dictionary<string, Action<EvolutionWorldState>>
         {
-            ["a dot hanging on a dot that is not there"] = state => state.Dots[^1].ParentDotId = 987654,
             ["a dot of an unknown organism"] = state => state.Dots[0].OrganismId = 987654,
             ["a duplicate dot id"] = state => state.Dots[1].Id = state.Dots[0].Id,
             ["an unknown dot type"] = state => state.Dots[0].DotType = 99,
@@ -138,6 +137,37 @@ public class EvolutionWorldStateTests
             Assert.That(world.StateHash(), Is.EqualTo(hashBefore), description + ": untouched");
             Assert.That(world.OrganismCount, Is.EqualTo(organismsBefore), description);
         }
+    }
+
+    [Test]
+    public void ADotWhoseParentWasDestroyedIsSavedWithoutABondAndLoadsBack()
+    {
+        // A body with a missing middle dot: its outer dots keep a stale pointer to the destroyed parent until it is regrown.
+        var rules = QuietRules();
+        rules.DotTypes[Beyon2Reason.Enums.EvolutionDotType.Wood].BuildCost = 100; // never regrown
+        var world = CreateEmpty(rules);
+        var organism = Spawn(world, EvolutionSeedGenomes.Create("plant", rules));
+        var orphan = organism.Slots[2]!;
+        organism.Slots[1]!.IsDestroyed = true; // the wood stem
+        Advance(world, 3);
+        Assert.That(orphan.Parent, Is.Not.Null, "the stale pointer exists in the running world");
+
+        var state = ThroughJson(world.ExportState());
+        Assert.That(state.Dots.Single(dot => dot.Id == orphan.Id).ParentDotId, Is.EqualTo(0));
+        var restored = CreateEmpty(rules);
+        Assert.DoesNotThrow(() => restored.RestoreState(state));
+        Assert.That(restored.Organisms.Single().Slots[2]!.Parent, Is.Null);
+    }
+
+    [Test]
+    public void AnOlderSaveThatPointsAtAMissingParentStillLoadsAsAnOrphan()
+    {
+        var world = GrownWorld(6);
+        var state = ThroughJson(world.ExportState());
+        state.Dots[^1].ParentDotId = 987654; // what saves written before the fix contain
+        var restored = new EvolutionWorld(new EvolutionRules(), 1, populate: false);
+        Assert.DoesNotThrow(() => restored.RestoreState(state));
+        Assert.That(restored.Dots[^1].Parent, Is.Null);
     }
 
     [Test]
