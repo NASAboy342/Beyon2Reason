@@ -21,7 +21,9 @@ serviceCollection.AddSingleton<IUnitDefinitionCatalog>(_ => UnitDefinitionCatalo
 serviceCollection.AddSingleton<IGameRulesService>(serviceProvider =>
     GameRulesService.LoadFromFile(GameDataPaths.GameRulesFilePath(), serviceProvider.GetRequiredService<IUnitDefinitionCatalog>()));
 serviceCollection.AddSingleton<IEvolutionRulesService>(_ => EvolutionRulesService.LoadFromFile(GameDataPaths.EvolutionRulesFilePath()));
-serviceCollection.AddSingleton<IEvolutionService, EvolutionService>();
+// BEYON2REASON_THREADS: how many threads the evolution tick may use (1 = none, unset or 0 = every core); handy to compare under a debugger.
+int evolutionThreads = int.TryParse(Environment.GetEnvironmentVariable("BEYON2REASON_THREADS"), out int requestedThreads) ? requestedThreads : 0;
+serviceCollection.AddSingleton<IEvolutionService>(provider => new EvolutionService(provider.GetRequiredService<IEvolutionRulesService>(), evolutionThreads));
 serviceCollection.AddSingleton<IEvolutionSaveRepository>(_ => new EvolutionSaveRepository(DataDirectory.EvolutionSavesPath()));
 serviceCollection.AddSingleton<IEvolutionSaveService, EvolutionSaveService>();
 var serviceProvider = serviceCollection.BuildServiceProvider();

@@ -39,10 +39,10 @@ public sealed class EvolutionService : IEvolutionService, IDisposable
     bool hasUnpublishedChange = true;
     uint lastTickDurationMicroseconds;
 
-    public EvolutionService(IEvolutionRulesService rulesService)
+    public EvolutionService(IEvolutionRulesService rulesService, int maximumThreads = 0)
     {
         rules = rulesService.Rules;
-        world = new EvolutionWorld(rules, currentSeed);
+        world = new EvolutionWorld(rules, currentSeed) { MaximumThreads = maximumThreads };
         for (int slotIndex = 0; slotIndex < RingSize; slotIndex++)
             frameRing[slotIndex] = new SnapshotSlot();
 

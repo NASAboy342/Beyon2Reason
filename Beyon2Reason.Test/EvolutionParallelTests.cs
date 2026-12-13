@@ -60,3 +60,68 @@ public class EvolutionParallelTests
         }
     }
 }
+
+[TestFixture]
+public class EvolutionSaveProfile
+{
+    [Test, Explicit("Set EVO_PROFILE_SAVE to a copy of a save file")]
+    public void Profile()
+    {
+        string path = Environment.GetEnvironmentVariable("EVO_PROFILE_SAVE") ?? throw new InvalidOperationException("EVO_PROFILE_SAVE");
+        foreach (int threads in new[] { 1, 0 })
+        {
+            var state = Beyon2Reason.Helper.JsonHelper.Deserialize<EvolutionWorldState>(File.ReadAllText(path))!;
+            var world = new EvolutionWorld(new EvolutionRules { PhotonPush = 10, StartingEntropySourceCount = 0 }, 1, populate: false) { MaximumThreads = threads };
+            world.RestoreState(state);
+            for (int block = 0; block < 8; block++)
+            {
+                var stopwatch = Stopwatch.StartNew();
+                for (int tickIndex = 0; tickIndex < 250; tickIndex++)
+                    world.AdvanceOneTick(EvolutionTestWorld.SecondsPerTick);
+                var frameTimer = Stopwatch.StartNew();
+                var buffer = new byte[world.FrameSizeInBytes()];
+                for (int repeat = 0; repeat < 20; repeat++) world.WriteFrame(buffer, 0, false, 1, 30);
+                double frameMs = frameTimer.Elapsed.TotalMilliseconds / 20;
+                frameTimer.Restart();
+                for (int repeat = 0; repeat < 20; repeat++) Beyon2Reason.Helper.JsonHelper.Serialize(world.GetStatistics());
+                double statisticsMs = frameTimer.Elapsed.TotalMilliseconds / 20;
+                TestContext.Out.WriteLine($"frame={frameMs:F2}ms statistics={statisticsMs:F2}ms");
+                TestContext.Out.WriteLine($"threads={threads} tick={world.TickNumber} dots={world.DotCount} photons={world.PhotonCount} {stopwatch.Elapsed.TotalMilliseconds / 250:F2} ms/tick");
+            }
+        }
+    }
+}
+
+[TestFixture]
+public class EvolutionServiceProfile
+{
+    [Test, Explicit("Set EVO_PROFILE_SAVE to a copy of a save file")]
+    public async Task LiveLoop()
+    {
+        string path = Environment.GetEnvironmentVariable("EVO_PROFILE_SAVE")!;
+        var state = Beyon2Reason.Helper.JsonHelper.Deserialize<EvolutionWorldState>(File.ReadAllText(path))!;
+        int threads = int.Parse(Environment.GetEnvironmentVariable("EVO_THREADS") ?? "0");
+        using var service = new EvolutionService(new EvolutionRulesService(new EvolutionRules { PhotonPush = 10 }), threads);
+        using var subscription = service.Subscribe();
+        await service.RestoreStateAsync(state);
+        foreach (int speed in new[] { 1, 8 })
+        {
+            service.SetSpeed(speed);
+            long sequence = 0;
+            var samples = new List<uint>();
+            var clock = Stopwatch.StartNew();
+            while (clock.Elapsed.TotalSeconds < 4)
+            {
+                await service.WaitForFrameAsync(sequence, CancellationToken.None);
+                if (!service.TryAcquireLatestFrame(sequence, out var lease)) continue;
+                using (lease)
+                {
+                    sequence = lease.SequenceNumber;
+                    samples.Add(BitConverter.ToUInt32(lease.Data.Span.Slice(24, 4)));
+                }
+            }
+            samples.RemoveRange(0, Math.Min(5, samples.Count));
+            TestContext.Out.WriteLine($"threads={threads} speed={speed} frames={samples.Count} serverTick avg={samples.Average(v => v) / 1000:F2}ms max={samples.Max() / 1000.0:F2}ms");
+        }
+    }
+}
