@@ -20,6 +20,9 @@ public partial class EvolutionWorld
     /// </summary>
     void UpdateBrainsAndRandomActions(float deltaSeconds, bool isThinkingTick)
     {
+        // thinking only reads the world and writes to the organism's own brain and dots, so organisms think in parallel;
+        // acting at random draws from the one shared random generator, so that stays in order on this thread
+        var thinkers = new List<EvolutionOrganism>();
         foreach (EvolutionOrganism organism in organisms)
         {
             if (!organism.IsAlive)
@@ -28,13 +31,20 @@ public partial class EvolutionWorld
             if (HasWorkingBrain(organism))
             {
                 if (isThinkingTick)
-                    ThinkWithBrain(organism);
+                    thinkers.Add(organism);
             }
             else
             {
                 ActAtRandom(organism, deltaSeconds);
             }
         }
+
+        // a brain with radars costs far more than one dot, so even a few dozen thinkers are worth sharing out
+        RunInRanges(thinkers.Count, (start, end) =>
+        {
+            for (int thinkerIndex = start; thinkerIndex < end; thinkerIndex++)
+                ThinkWithBrain(thinkers[thinkerIndex]);
+        }, minimumItems: 64, smallestRange: 8);
     }
 
     bool HasWorkingBrain(EvolutionOrganism organism)

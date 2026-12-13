@@ -12,7 +12,7 @@ public class EvolutionEntropySource
 
 /// <summary>
 /// The evolution simulation: organisms made of soft-bonded dots, photons from entropy sources, mutation at birth.
-/// No threads and no ASP.NET types, so it is tested and benchmarked alone. Single-threaded and deterministic for a seed.
+/// No ASP.NET types, so it is tested and benchmarked alone. Deterministic for a seed. The heavy passes (bonds, collisions, moving, light pressure, brains) share the work across cores, and the result is the same whatever the thread count (`MaximumThreads`).
 /// </summary>
 public partial class EvolutionWorld
 {

@@ -88,97 +88,174 @@ public partial class EvolutionWorld
         return isFree;
     }
 
+    // ---------------------------------------------------------------- parallel helpers
+
+    /// <summary>
+    /// How many threads the tick may use: 0 (the default) means every core, 1 means none (everything runs on the tick thread).
+    /// The result of a tick is identical whatever this is, because every parallel pass only writes to the item it is working on.
+    /// </summary>
+    public int MaximumThreads { get; set; }
+
+    /// <summary>Below this many items a pass stays on one thread: starting the workers would cost more than it saves.</summary>
+    public int ParallelMinimumItems { get; set; } = 1500;
+
+    int ThreadCount => MaximumThreads <= 0 ? Environment.ProcessorCount : MaximumThreads;
+
+    /// <summary>Runs the body over [start, end) ranges that together cover 0..count, on several threads when it is worth it.</summary>
+    void RunInRanges(int count, Action<int, int> body, int minimumItems = -1, int smallestRange = 256)
+    {
+        int threads = ThreadCount;
+        if (threads <= 1 || count < (minimumItems >= 0 ? minimumItems : ParallelMinimumItems))
+        {
+            body(0, count);
+            return;
+        }
+        int rangeSize = Math.Max(smallestRange, (count + threads * 4 - 1) / (threads * 4));
+        int rangeCount = (count + rangeSize - 1) / rangeSize;
+        Parallel.For(0, rangeCount, new ParallelOptions { MaxDegreeOfParallelism = threads },
+            rangeIndex => body(rangeIndex * rangeSize, Math.Min(count, (rangeIndex + 1) * rangeSize)));
+    }
+
+    // what a child's bond pulls on its parent; collected in parallel, handed to the parents one by one afterwards
+    float[] bondReactionX = Array.Empty<float>();
+    float[] bondReactionY = Array.Empty<float>();
+    float[] bondReactionTorque = Array.Empty<float>();
+    bool[] bondIsActive = Array.Empty<bool>();
+
     void StepPhysics(float stepSeconds)
     {
-        foreach (EvolutionDot dot in dots)
+        int dotCount = dots.Count;
+        if (bondReactionX.Length < dotCount)
         {
-            dot.ForceX = dot.ForceY = dot.Torque = 0;
+            int size = dotCount * 2;
+            bondReactionX = new float[size];
+            bondReactionY = new float[size];
+            bondReactionTorque = new float[size];
+            bondIsActive = new bool[size];
         }
 
-        AddBondForces();
-        AddCollisionForces();
-        AddActuatorForces();
+        RunInRanges(dotCount, (start, end) =>
+        {
+            for (int dotIndex = start; dotIndex < end; dotIndex++)
+            {
+                EvolutionDot dot = dots[dotIndex];
+                dot.ForceX = dot.ForceY = dot.Torque = 0;
+                AddBondForceOnChild(dotIndex, dot);
+            }
+        });
+        GiveBondReactionsToParents(dotCount);
+
+        RunInRanges(dotCount, (start, end) =>
+        {
+            for (int dotIndex = start; dotIndex < end; dotIndex++)
+            {
+                AddCollisionForcesOnDot(dotIndex);
+                AddActuatorForce(dots[dotIndex]);
+            }
+        });
+
         Integrate(stepSeconds);
     }
 
     /// <summary>
     /// A bond is a soft spring toward the place where the child belongs (a distance from the parent, in the direction of the parent's facing
     /// plus the gene's angle), with damping, and a second spring that turns the child to face as the gene says. The reaction acts on the parent,
-    /// including a torque, so pushing one dot can turn the whole body.
+    /// including a torque, so pushing one dot can turn the whole body. Here the child's own side is applied and the parent's side is only noted.
     /// </summary>
-    void AddBondForces()
+    void AddBondForceOnChild(int childIndex, EvolutionDot child)
     {
-        foreach (EvolutionDot child in dots)
+        EvolutionDot? parent = child.Parent;
+        if (child.IsDestroyed || parent is null || parent.IsDestroyed)
         {
-            EvolutionDot? parent = child.Parent;
-            if (child.IsDestroyed || parent is null || parent.IsDestroyed)
+            bondIsActive[childIndex] = false;
+            return;
+        }
+
+        bool isRigid = rules.For(child.DotType).IsRigid || rules.For(parent.DotType).IsRigid;
+        float stiffness = isRigid ? rules.RigidBondStiffness : rules.SoftBondStiffness;
+        float restDistance = BondRestDistance(parent, child);
+        float direction = parent.Angle + child.RestAngle;
+        float targetX = parent.PositionX + MathF.Cos(direction) * restDistance;
+        float targetY = parent.PositionY + MathF.Sin(direction) * restDistance;
+
+        float reducedWeight = child.Weight * parent.Weight / (child.Weight + parent.Weight);
+        float damping = 2 * rules.BondDampingRatio * MathF.Sqrt(stiffness * reducedWeight);
+        float forceX = stiffness * (targetX - child.PositionX) - damping * (child.VelocityX - parent.VelocityX);
+        float forceY = stiffness * (targetY - child.PositionY) - damping * (child.VelocityY - parent.VelocityY);
+        child.ForceX += forceX;
+        child.ForceY += forceY;
+
+        float leverX = child.PositionX - parent.PositionX;
+        float leverY = child.PositionY - parent.PositionY;
+        float reactionTorque = -(leverX * forceY - leverY * forceX);
+
+        float angleStiffness = isRigid ? rules.RigidAngleStiffness : rules.AngleStiffness;
+        float angleError = EvolutionGenomeComparer.WrapAngle(parent.Angle + child.RestAngle - child.Angle);
+        float angleDamping = 2 * rules.BondDampingRatio * MathF.Sqrt(angleStiffness * child.MomentOfInertia);
+        float turning = angleStiffness * angleError - angleDamping * (child.AngularVelocity - parent.AngularVelocity);
+        child.Torque += turning;
+
+        bondIsActive[childIndex] = true;
+        bondReactionX[childIndex] = -forceX;
+        bondReactionY[childIndex] = -forceY;
+        bondReactionTorque[childIndex] = reactionTorque - turning;
+    }
+
+    /// <summary>Many children can hang on one parent, so this part runs on one thread, in dot order (the same sums every time).</summary>
+    void GiveBondReactionsToParents(int dotCount)
+    {
+        for (int childIndex = 0; childIndex < dotCount; childIndex++)
+        {
+            if (!bondIsActive[childIndex])
                 continue;
-
-            bool isRigid = rules.For(child.DotType).IsRigid || rules.For(parent.DotType).IsRigid;
-            float stiffness = isRigid ? rules.RigidBondStiffness : rules.SoftBondStiffness;
-            float restDistance = BondRestDistance(parent, child);
-            float direction = parent.Angle + child.RestAngle;
-            float targetX = parent.PositionX + MathF.Cos(direction) * restDistance;
-            float targetY = parent.PositionY + MathF.Sin(direction) * restDistance;
-
-            float reducedWeight = child.Weight * parent.Weight / (child.Weight + parent.Weight);
-            float damping = 2 * rules.BondDampingRatio * MathF.Sqrt(stiffness * reducedWeight);
-            float forceX = stiffness * (targetX - child.PositionX) - damping * (child.VelocityX - parent.VelocityX);
-            float forceY = stiffness * (targetY - child.PositionY) - damping * (child.VelocityY - parent.VelocityY);
-            child.ForceX += forceX;
-            child.ForceY += forceY;
-            parent.ForceX -= forceX;
-            parent.ForceY -= forceY;
-
-            float leverX = child.PositionX - parent.PositionX;
-            float leverY = child.PositionY - parent.PositionY;
-            parent.Torque -= leverX * forceY - leverY * forceX;
-
-            float angleStiffness = isRigid ? rules.RigidAngleStiffness : rules.AngleStiffness;
-            float angleError = EvolutionGenomeComparer.WrapAngle(parent.Angle + child.RestAngle - child.Angle);
-            float angleDamping = 2 * rules.BondDampingRatio * MathF.Sqrt(angleStiffness * child.MomentOfInertia);
-            float turning = angleStiffness * angleError - angleDamping * (child.AngularVelocity - parent.AngularVelocity);
-            child.Torque += turning;
-            parent.Torque -= turning;
+            EvolutionDot parent = dots[childIndex].Parent!;
+            parent.ForceX += bondReactionX[childIndex];
+            parent.ForceY += bondReactionY[childIndex];
+            parent.Torque += bondReactionTorque[childIndex];
         }
     }
 
-    /// <summary>Dots are soft discs: overlapping ones push each other apart, and the push is damped so they do not bounce forever.</summary>
-    void AddCollisionForces()
+    /// <summary>
+    /// Dots are soft discs: overlapping ones push each other apart, and the push is damped so they do not bounce forever.
+    /// Every dot adds up the pushes on itself from all its neighbours and writes only to itself, so dots can be done in parallel.
+    /// </summary>
+    void AddCollisionForcesOnDot(int dotIndex)
     {
-        for (int dotIndex = 0; dotIndex < gridBuiltDotCount; dotIndex++)
-        {
-            EvolutionDot first = dots[dotIndex];
-            if (first.IsDestroyed)
-                continue;
+        if (dotIndex >= gridBuiltDotCount)
+            return;
+        EvolutionDot self = dots[dotIndex];
+        if (self.IsDestroyed)
+            return;
 
-            int firstColumn = GridColumn(first.PositionX - 3), lastColumn = GridColumn(first.PositionX + 3);
-            int firstRow = GridRow(first.PositionY - 3), lastRow = GridRow(first.PositionY + 3);
-            for (int row = firstRow; row <= lastRow; row++)
+        float totalX = 0, totalY = 0;
+        int firstColumn = GridColumn(self.PositionX - 3), lastColumn = GridColumn(self.PositionX + 3);
+        int firstRow = GridRow(self.PositionY - 3), lastRow = GridRow(self.PositionY + 3);
+        for (int row = firstRow; row <= lastRow; row++)
+        {
+            for (int column = firstColumn; column <= lastColumn; column++)
             {
-                for (int column = firstColumn; column <= lastColumn; column++)
+                int cell = row * gridColumns + column;
+                for (int item = gridCellStart[cell]; item < gridCellStart[cell + 1]; item++)
                 {
-                    int cell = row * gridColumns + column;
-                    for (int item = gridCellStart[cell]; item < gridCellStart[cell + 1]; item++)
-                    {
-                        int otherIndex = gridCellItems[item];
-                        if (otherIndex <= dotIndex)
-                            continue; // each pair once
-                        EvolutionDot second = dots[otherIndex];
-                        if (second.IsDestroyed)
-                            continue;
-                        PushApartIfOverlapping(first, second);
-                    }
+                    int otherIndex = gridCellItems[item];
+                    if (otherIndex == dotIndex)
+                        continue;
+                    EvolutionDot other = dots[otherIndex];
+                    if (other.IsDestroyed)
+                        continue;
+                    AddPushFromNeighbour(self, other, otherIndex > dotIndex, ref totalX, ref totalY);
                 }
             }
         }
+        self.ForceX += totalX;
+        self.ForceY += totalY;
     }
 
-    void PushApartIfOverlapping(EvolutionDot first, EvolutionDot second)
+    void AddPushFromNeighbour(EvolutionDot self, EvolutionDot other, bool selfComesFirst, ref float totalX, ref float totalY)
     {
-        float offsetX = second.PositionX - first.PositionX;
-        float offsetY = second.PositionY - first.PositionY;
-        float touchDistance = first.Radius + second.Radius;
+        float offsetX = other.PositionX - self.PositionX;
+        float offsetY = other.PositionY - self.PositionY;
+        float touchDistance = self.Radius + other.Radius;
         float distanceSquared = offsetX * offsetX + offsetY * offsetY;
         if (distanceSquared >= touchDistance * touchDistance)
             return;
@@ -186,7 +263,8 @@ public partial class EvolutionWorld
         float distance = MathF.Sqrt(distanceSquared);
         if (distance < 0.0001f)
         {
-            offsetX = 0.0001f;
+            // exactly on top of each other: the one earlier in the list is pushed toward minus x, the other toward plus x
+            offsetX = selfComesFirst ? 0.0001f : -0.0001f;
             offsetY = 0;
             distance = 0.0001f;
         }
@@ -194,43 +272,41 @@ public partial class EvolutionWorld
         float normalY = offsetY / distance;
         float overlap = touchDistance - distance;
 
-        float closingSpeed = (first.VelocityX - second.VelocityX) * normalX + (first.VelocityY - second.VelocityY) * normalY;
-        float reducedWeight = first.Weight * second.Weight / (first.Weight + second.Weight);
+        float closingSpeed = (self.VelocityX - other.VelocityX) * normalX + (self.VelocityY - other.VelocityY) * normalY;
+        float reducedWeight = self.Weight * other.Weight / (self.Weight + other.Weight);
         float damping = closingSpeed > 0 ? 2 * 0.25f * MathF.Sqrt(rules.CollisionStiffness * reducedWeight) * closingSpeed : 0;
         float push = rules.CollisionStiffness * overlap + damping;
 
-        first.ForceX -= normalX * push;
-        first.ForceY -= normalY * push;
-        second.ForceX += normalX * push;
-        second.ForceY += normalY * push;
+        totalX -= normalX * push;
+        totalY -= normalY * push;
     }
 
     /// <summary>Motion dots push along their facing, motor dots twist. The amounts were set by the brain (or by chance) and paid for with energy.</summary>
-    void AddActuatorForces()
+    void AddActuatorForce(EvolutionDot dot)
     {
-        foreach (EvolutionDot dot in dots)
+        if (dot.IsDestroyed || dot.Organism is not { IsAlive: true })
+            return;
+        if (dot.DotType == EvolutionDotType.Motion)
         {
-            if (dot.IsDestroyed || dot.Organism is not { IsAlive: true })
-                continue;
-            if (dot.DotType == EvolutionDotType.Motion)
-            {
-                float cosine = MathF.Cos(dot.Angle);
-                float sine = MathF.Sin(dot.Angle);
-                dot.ForceX += (dot.AppliedThrustX * cosine - dot.AppliedThrustY * sine) * rules.MaximumThrust;
-                dot.ForceY += (dot.AppliedThrustX * sine + dot.AppliedThrustY * cosine) * rules.MaximumThrust;
-            }
-            else if (dot.DotType == EvolutionDotType.Motor)
-            {
-                dot.Torque += dot.AppliedTorque * rules.MaximumTorque;
-            }
+            float cosine = MathF.Cos(dot.Angle);
+            float sine = MathF.Sin(dot.Angle);
+            dot.ForceX += (dot.AppliedThrustX * cosine - dot.AppliedThrustY * sine) * rules.MaximumThrust;
+            dot.ForceY += (dot.AppliedThrustX * sine + dot.AppliedThrustY * cosine) * rules.MaximumThrust;
+        }
+        else if (dot.DotType == EvolutionDotType.Motor)
+        {
+            dot.Torque += dot.AppliedTorque * rules.MaximumTorque;
         }
     }
 
     /// <summary>Air drag slows every dot (a heavier one more slowly); the angular momentum of a disc is its moment of inertia times its spin.</summary>
     void Integrate(float stepSeconds)
     {
-        foreach (EvolutionDot dot in dots)
+        RunInRanges(dots.Count, (start, end) =>
         {
+        for (int dotIndex = start; dotIndex < end; dotIndex++)
+        {
+            EvolutionDot dot = dots[dotIndex];
             if (dot.IsDestroyed)
                 continue;
 
@@ -255,6 +331,7 @@ public partial class EvolutionWorld
             dot.AngularVelocity = Math.Clamp(dot.AngularVelocity, -12f, 12f);
             dot.Angle = EvolutionGenomeComparer.WrapAngle(dot.Angle + dot.AngularVelocity * stepSeconds);
         }
+        });
     }
 
     void BounceOffWalls(EvolutionDot dot)

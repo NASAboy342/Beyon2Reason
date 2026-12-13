@@ -123,8 +123,11 @@ public partial class EvolutionWorld
     {
         if (rules.PhotonPush <= 0)
             return;
-        foreach (EvolutionDot dot in dots)
+        RunInRanges(dots.Count, (start, end) =>
         {
+        for (int dotIndex = start; dotIndex < end; dotIndex++)
+        {
+            EvolutionDot dot = dots[dotIndex];
             if (dot.IsDestroyed || dot.DotType != EvolutionDotType.Leaf)
                 continue;
             float reach = dot.Radius + 0.5f;
@@ -145,6 +148,7 @@ public partial class EvolutionWorld
                 }
             }
         }
+        });
     }
 
     void RemoveAbsorbedPhotons()
