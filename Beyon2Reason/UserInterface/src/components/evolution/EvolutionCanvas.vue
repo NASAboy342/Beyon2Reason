@@ -5,12 +5,14 @@
  * LINES draw over the same buffer (an element buffer of dot index pairs), photons one POINTS draw, entropy sources a glowing quad.
  * Presentational: the frames come in as `frames` (not reactive); what the user did leaves as events. Pan: drag. Zoom: wheel.
  * A click uses the current tool at that point ('select' picks the organism under the pointer).
- * Keys (canvas focused): Space pause/resume, Enter uses the tool at the centre of the view, R reset, 0 fit, arrows pan, + / - zoom,
+ * The dot grid is a decorative 2D layer over the WebGL canvas (it never takes pointer events): cell lines, a tint by how many dots a cell holds,
+ * and the count when the cell is big enough on screen. Keys (canvas focused): B shows/hides it, Space pause/resume, Enter uses the tool at the centre of the view, R reset, 0 fit, arrows pan, + / - zoom,
  * and a letter picks a tool (see helpers/evolutionTools.ts).
  */
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { cameraUniforms, fitCamera, pan, screenToWorld, wheelFactor, zoomAt, type Camera } from '@/helpers/camera'
+import { cameraUniforms, fitCamera, pan, screenToWorld, worldToScreen, wheelFactor, zoomAt, type Camera } from '@/helpers/camera'
 import { parseCssColor } from '@/helpers/color'
+import { countDotsPerCell, dotGridLayout, MINIMUM_LABEL_CELL_PIXELS, occupancyAlpha, type DotGridLayout } from '@/helpers/dotGrid'
 import { DOT_KINDS, DOT_TYPES } from '@/helpers/evolutionKinds'
 import { findOrganismAt, NO_ORGANISM, type EvolutionFrame } from '@/helpers/evolutionFrame'
 import { PICK_RADIUS_PIXELS, SMITE_RADIUS, toolByKey, type ToolId } from '@/helpers/evolutionTools'
@@ -29,6 +31,10 @@ const props = defineProps<{
   selectedOrganismId: number | null
   /** World radius of each dot type, in wire order. */
   dotRadii: number[]
+  /** Draw the dot grid over the world. */
+  showGrid: boolean
+  /** Side of one grid cell in world units (from the backend); 0 while unknown. */
+  gridCellSize: number
 }>()
 const emit = defineEmits<{
   togglePause: []
@@ -36,6 +42,7 @@ const emit = defineEmits<{
   pick: [organismId: number | null]
   useTool: [worldX: number, worldY: number]
   selectTool: [tool: ToolId]
+  toggleGrid: []
   error: [message: string]
 }>()
 
@@ -193,6 +200,18 @@ let viewH = 0
 let dpr = 1
 let fitted = false
 let raf = 0
+const gridCanvas = ref<HTMLCanvasElement | null>(null)
+let gridContext: CanvasRenderingContext2D | null = null
+let gridLayout: DotGridLayout | null = null
+let gridCounts: Uint32Array | undefined
+let gridCountsFrame: EvolutionFrame | null = null
+let gridMaximumCount = 0
+let gridDrawnBefore = false
+const gridCellsOccupied = ref(0)
+const gridDotsCounted = ref(0)
+let gridLineColor = 'rgba(120,120,130,0.5)'
+let gridTintColor = 'rgb(37,99,235)'
+let gridTextColor = 'rgb(30,30,30)'
 let resizeObserver: ResizeObserver | null = null
 let readoutAt = 0
 const cam = new Float32Array(4)
@@ -214,6 +233,9 @@ function readColors() {
   clearColor = token('--surface-muted', [0.95, 0.95, 0.95])
   bondColor = token('--muted-strong', [0.55, 0.55, 0.6])
   highlightColor = token('--text', [0.1, 0.1, 0.1])
+  gridLineColor = css.getPropertyValue('--muted-strong').trim() || gridLineColor
+  gridTintColor = css.getPropertyValue('--accent').trim() || gridTintColor
+  gridTextColor = css.getPropertyValue('--text').trim() || gridTextColor
 }
 
 function writeTypeTables() {
@@ -355,6 +377,10 @@ function resize() {
   if (viewW === 0 || viewH === 0) return
   element.width = Math.round(viewW * dpr)
   element.height = Math.round(viewH * dpr)
+  if (gridCanvas.value) {
+    gridCanvas.value.width = element.width
+    gridCanvas.value.height = element.height
+  }
   if (!fitted) fit()
 }
 
@@ -378,6 +404,96 @@ function organismAt(clientX: number, clientY: number): number | null {
   if (!frame) return null
   const point = toWorld(clientX, clientY)
   return findOrganismAt(frame, point.x, point.y, PICK_RADIUS_PIXELS / camera.zoom)
+}
+
+/** Draws (or clears) the dot grid layer. Counts are recomputed only when a new frame has arrived. */
+function drawGrid(frame: EvolutionFrame | null) {
+  const layer = gridCanvas.value
+  if (!layer) return
+  gridContext ??= layer.getContext('2d')
+  const context = gridContext
+  if (!context) return
+  if (!props.showGrid) {
+    if (gridDrawnBefore) context.clearRect(0, 0, layer.width, layer.height)
+    gridDrawnBefore = false
+    return
+  }
+  gridDrawnBefore = true
+  context.setTransform(1, 0, 0, 1, 0, 0)
+  context.clearRect(0, 0, layer.width, layer.height)
+  if (!gridLayout || gridLayout.cellSize !== props.gridCellSize) gridLayout = dotGridLayout(props.worldWidth, props.worldHeight, props.gridCellSize)
+  const layout = gridLayout
+  if (!layout) return
+  if (frame && frame !== gridCountsFrame) {
+    gridCounts = countDotsPerCell(frame.dotWords, frame.header.dotCount, layout, gridCounts)
+    gridCountsFrame = frame
+    gridMaximumCount = 0
+    let occupied = 0
+    let counted = 0
+    for (const count of gridCounts) {
+      if (count > gridMaximumCount) gridMaximumCount = count
+      if (count > 0) occupied++
+      counted += count
+    }
+    gridCellsOccupied.value = occupied
+    gridDotsCounted.value = counted
+  }
+
+  context.setTransform(dpr, 0, 0, dpr, 0, 0)
+  const origin = worldToScreen(camera, 0, 0, viewW, viewH)
+  const cellPixels = layout.cellSize * camera.zoom
+  const right = origin.x + layout.columns * cellPixels
+  const bottom = origin.y + layout.rows * cellPixels
+  const worldRight = origin.x + props.worldWidth * camera.zoom
+  const worldBottom = origin.y + props.worldHeight * camera.zoom
+
+  const firstColumn = Math.max(0, Math.floor(-origin.x / cellPixels))
+  const lastColumn = Math.min(layout.columns - 1, Math.ceil((viewW - origin.x) / cellPixels))
+  const firstRow = Math.max(0, Math.floor(-origin.y / cellPixels))
+  const lastRow = Math.min(layout.rows - 1, Math.ceil((viewH - origin.y) / cellPixels))
+
+  if (gridCounts) {
+    context.fillStyle = gridTintColor
+    for (let row = firstRow; row <= lastRow; row++) {
+      for (let column = firstColumn; column <= lastColumn; column++) {
+        const count = gridCounts[row * layout.columns + column]!
+        if (count === 0) continue
+        context.globalAlpha = occupancyAlpha(count, gridMaximumCount)
+        context.fillRect(origin.x + column * cellPixels, origin.y + row * cellPixels, Math.min(cellPixels, worldRight - (origin.x + column * cellPixels)), Math.min(cellPixels, worldBottom - (origin.y + row * cellPixels)))
+      }
+    }
+  }
+
+  context.globalAlpha = 0.55
+  context.strokeStyle = gridLineColor
+  context.lineWidth = 1
+  context.beginPath()
+  for (let column = firstColumn; column <= lastColumn + 1; column++) {
+    const x = Math.round(origin.x + column * cellPixels) + 0.5
+    context.moveTo(x, Math.max(0, origin.y))
+    context.lineTo(x, Math.min(viewH, Math.min(bottom, worldBottom)))
+  }
+  for (let row = firstRow; row <= lastRow + 1; row++) {
+    const y = Math.round(origin.y + row * cellPixels) + 0.5
+    context.moveTo(Math.max(0, origin.x), y)
+    context.lineTo(Math.min(viewW, Math.min(right, worldRight)), y)
+  }
+  context.stroke()
+
+  if (gridCounts && cellPixels >= MINIMUM_LABEL_CELL_PIXELS) {
+    context.globalAlpha = 0.9
+    context.fillStyle = gridTextColor
+    context.font = '600 11px system-ui, sans-serif'
+    context.textAlign = 'left'
+    context.textBaseline = 'top'
+    for (let row = firstRow; row <= lastRow; row++) {
+      for (let column = firstColumn; column <= lastColumn; column++) {
+        const count = gridCounts[row * layout.columns + column]!
+        if (count > 0) context.fillText(String(count), origin.x + column * cellPixels + 3, origin.y + row * cellPixels + 2)
+      }
+    }
+  }
+  context.globalAlpha = 1
 }
 
 defineExpose({ fit, toWorld, organismAt, canvas })
@@ -446,6 +562,7 @@ function draw(now: number) {
     }
   }
   gl.bindVertexArray(null)
+  drawGrid(frame)
 
   if (now - readoutAt > 250) {
     readoutAt = now
@@ -512,6 +629,7 @@ function onKeydown(event: KeyboardEvent) {
     } else emit('useTool', middle.x, middle.y)
   } else if (key === 'r' || key === 'R') emit('reset')
   else if (key === '0') fit()
+  else if (key === 'b' || key === 'B') emit('toggleGrid')
   else if (key === 'ArrowLeft') camera = pan(camera, 60, 0)
   else if (key === 'ArrowRight') camera = pan(camera, -60, 0)
   else if (key === 'ArrowUp') camera = pan(camera, 0, 60)
@@ -573,7 +691,7 @@ const cursorClass = computed(() => (props.tool === 'select' ? 'cursor-crosshair'
       data-testid="evolution-canvas"
       tabindex="0"
       role="application"
-      aria-label="Evolution world. Space pauses, Enter uses the chosen tool at the centre, R resets, 0 fits the view, arrows pan, plus and minus zoom, letters pick a tool, drag to pan, scroll to zoom."
+      aria-label="Evolution world. Space pauses, Enter uses the chosen tool at the centre, R resets, 0 fits the view, B shows or hides the dot grid, arrows pan, plus and minus zoom, letters pick a tool, drag to pan, scroll to zoom."
       :data-drawn-dots="drawnDots"
       :data-zoom="zoomReadout.toFixed(3)"
       :data-tool="tool"
@@ -584,6 +702,16 @@ const cursorClass = computed(() => (props.tool === 'select' ? 'cursor-crosshair'
       @pointerleave="onPointerLeave"
       @wheel.prevent="onWheel"
       @keydown="onKeydown"
+    />
+    <!-- The dot grid: decorative, it must never take pointer events (drag, wheel and clicks go to the canvas below). -->
+    <canvas
+      v-show="showGrid"
+      ref="gridCanvas"
+      class="pointer-events-none absolute inset-0 h-full w-full rounded-card"
+      aria-hidden="true"
+      data-testid="dotgrid-overlay"
+      :data-cells-occupied="gridCellsOccupied"
+      :data-dots-counted="gridDotsCounted"
     />
     <!-- The disaster preview: decorative, it must never take pointer events. -->
     <div

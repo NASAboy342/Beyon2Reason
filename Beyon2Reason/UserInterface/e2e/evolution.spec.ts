@@ -163,3 +163,40 @@ test('a save row has a right-click menu with an icon on every item', async ({ pa
   await page.getByTestId(`delete-${id}`).click()
   await expect(page.getByTestId(`save-${id}`)).toHaveCount(0, { timeout: 8000 })
 })
+
+test('the dot grid toggle shows the cells, counts every dot once, is remembered, and the key and the menu do the same', async ({ page }) => {
+  const overlay = page.getByTestId('dotgrid-overlay')
+  const toggle = page.getByTestId('grid-toggle')
+  await page.evaluate(() => localStorage.removeItem('beyon2reason-show-dot-grid'))
+  await page.reload()
+  await expect(page.getByTestId('evolution-status')).toHaveAttribute('data-status', /live|paused/, { timeout: 15_000 })
+  await expect(toggle).toHaveAttribute('aria-pressed', 'false')
+  await expect(overlay).toBeHidden()
+
+  await setPaused(page, true) // a still world: the counts can be compared with the dot count
+  await toggle.click()
+  await expect(toggle).toHaveAttribute('aria-pressed', 'true')
+  await expect(overlay).toBeVisible()
+  const dots = () => page.getByTestId('evolution-canvas').getAttribute('data-drawn-dots').then(Number)
+  await expect.poll(async () => Number(await overlay.getAttribute('data-dots-counted')), { timeout: 5000 }).toBeGreaterThan(100)
+  await expect.poll(async () => Number(await overlay.getAttribute('data-dots-counted')) === (await dots())).toBe(true)
+  expect(Number(await overlay.getAttribute('data-cells-occupied'))).toBeGreaterThan(0)
+  expect(await colouredPixels(page, overlay)).toBeGreaterThan(0) // the layer really draws
+
+  // The layer never takes the pointer: a click through it still inspects/uses the canvas below.
+  expect(await overlay.evaluate((element) => getComputedStyle(element).pointerEvents)).toBe('none')
+
+  await page.reload() // remembered
+  await expect(page.getByTestId('grid-toggle')).toHaveAttribute('aria-pressed', 'true')
+  await expect(page.getByTestId('dotgrid-overlay')).toBeVisible()
+
+  await page.getByTestId('evolution-canvas').focus()
+  await page.keyboard.press('b') // the key hides it
+  await expect(page.getByTestId('grid-toggle')).toHaveAttribute('aria-pressed', 'false')
+
+  await page.getByTestId('evolution-canvas').click({ button: 'right', position: { x: 220, y: 220 } }) // and so does the menu
+  const menu = page.getByTestId('context-menu')
+  await menu.getByRole('menuitem', { name: /Show dot grid/ }).click()
+  await expect(page.getByTestId('grid-toggle')).toHaveAttribute('aria-pressed', 'true')
+  await page.getByTestId('grid-toggle').click()
+})

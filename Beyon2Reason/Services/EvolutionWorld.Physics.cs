@@ -1,3 +1,4 @@
+using Beyon2Reason.Models;
 using Beyon2Reason.Enums;
 
 namespace Beyon2Reason.Services;
@@ -11,9 +12,13 @@ public partial class EvolutionWorld
     int[] gridCellItems = Array.Empty<int>();
     int[] gridCellOfDot = Array.Empty<int>();
 
+    /// <summary>Side of one square cell of the dot grid: a radar's range, at least 4. The UI asks for it to draw the grid.</summary>
+    public static float GridCellSizeFor(EvolutionRules rules) =>
+        Math.Max(4, rules.RadarRangeInRadii * rules.For(EvolutionDotType.Radar).Radius);
+
     void InitializeGrid()
     {
-        gridCellSize = Math.Max(4, rules.RadarRangeInRadii * rules.For(EvolutionDotType.Radar).Radius);
+        gridCellSize = GridCellSizeFor(rules);
         gridColumns = (int)MathF.Ceiling(rules.WorldWidth / gridCellSize);
         gridRows = (int)MathF.Ceiling(rules.WorldHeight / gridCellSize);
         gridCellStart = new int[gridColumns * gridRows + 1];

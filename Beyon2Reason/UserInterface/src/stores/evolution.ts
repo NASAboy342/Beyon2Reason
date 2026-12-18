@@ -9,6 +9,15 @@ import { toolCommand, type ToolId } from '@/helpers/evolutionTools'
 export type EvolutionStatus = 'connecting' | 'live' | 'paused' | 'reconnecting' | 'offline'
 
 const READOUT_INTERVAL_MS = 250
+const DOT_GRID_STORAGE_KEY = 'beyon2reason-show-dot-grid'
+
+function readShowDotGrid(): boolean {
+  try {
+    return localStorage.getItem(DOT_GRID_STORAGE_KEY) === '1'
+  } catch {
+    return false
+  }
+}
 
 /**
  * UI state of the evolution view. The newest frame (and the one before it, for blending) is kept outside Vue's reactivity (markRaw):
@@ -25,6 +34,8 @@ export const useEvolutionStore = defineStore('evolution', () => {
   const organism = shallowRef<OrganismDetail | null>(null)
   const tool = ref<ToolId>('select')
   const speed = ref(1)
+  /** Draw the dot grid (the physics' spatial index, with the dots per cell) over the world. Remembered between visits. */
+  const showDotGrid = ref(readShowDotGrid())
   const saves = ref<EvolutionSave[]>([])
   /** True while a save, load or delete is in progress (the buttons wait). */
   const savesBusy = ref(false)
@@ -213,12 +224,20 @@ export const useEvolutionStore = defineStore('evolution', () => {
     })
 
   const setTool = (next: ToolId) => (tool.value = next)
+  const toggleDotGrid = () => {
+    showDotGrid.value = !showDotGrid.value
+    try {
+      localStorage.setItem(DOT_GRID_STORAGE_KEY, showDotGrid.value ? '1' : '0')
+    } catch {
+      /* storage unavailable: the choice just is not remembered */
+    }
+  }
   const clearError = () => (error.value = null)
   const setError = (message: string) => (error.value = message)
 
   return {
-    info, status, error, stats, history, saves, savesBusy, notice, selectedOrganismId, organism, tool, speed, frames,
+    info, status, error, stats, history, saves, savesBusy, notice, selectedOrganismId, organism, tool, speed, frames, showDotGrid,
     paused, tick, dotCount, photonCount, serverTickMs, framesPerSecond, worldWidth, worldHeight,
-    start, stop, refreshSaves, saveWorld, loadSave, deleteSave, send, pause, resume, togglePause, reset, setSpeed, inspect, useToolAt, setTool, clearError, setError,
+    start, stop, refreshSaves, saveWorld, loadSave, deleteSave, send, pause, resume, togglePause, reset, setSpeed, inspect, useToolAt, setTool, toggleDotGrid, clearError, setError,
   }
 })

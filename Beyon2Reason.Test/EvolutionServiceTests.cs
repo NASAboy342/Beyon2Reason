@@ -1,5 +1,6 @@
 using System.Buffers.Binary;
 using Beyon2Reason.Api;
+using Beyon2Reason.Enums;
 using Beyon2Reason.Helper;
 using Beyon2Reason.Models;
 using Beyon2Reason.Services;
@@ -188,6 +189,15 @@ public class EvolutionServiceTests
         Assert.That(information.DotTypes, Does.Contain("energyStorage"));
         Assert.That(information.SeedNames, Is.EquivalentTo(new[] { "plant", "grazer", "hunter" }));
         Assert.That(information.AllowedSpeeds, Is.EqualTo(new[] { 1, 2, 4, 8 }));
+    }
+
+    [Test]
+    public void TheInformationGivesTheSideOfOneDotGridCell()
+    {
+        var rules = new EvolutionRules();
+        float expectedCellSide = Math.Max(4, rules.RadarRangeInRadii * rules.For(EvolutionDotType.Radar).Radius);
+        Assert.That(service.GetInformation().GridCellSize, Is.EqualTo(expectedCellSide));
+        Assert.That(service.GetInformation().GridCellSize, Is.GreaterThanOrEqualTo(4));
     }
 }
 

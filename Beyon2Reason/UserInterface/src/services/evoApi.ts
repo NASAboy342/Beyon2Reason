@@ -5,6 +5,8 @@ export interface EvolutionInfo {
   worldWidth: number
   worldHeight: number
   ticksPerSecond: number
+  /** Side of one cell of the dot grid, in world units (the grid starts at 0,0). */
+  gridCellSize: number
   headerBytes: number
   dotBytes: number
   maximumEntropySources: number

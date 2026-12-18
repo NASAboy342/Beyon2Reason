@@ -56,6 +56,7 @@ public sealed class EvolutionService : IEvolutionService, IDisposable
         WorldWidth = rules.WorldWidth,
         WorldHeight = rules.WorldHeight,
         TicksPerSecond = TicksPerSecond,
+        GridCellSize = EvolutionWorld.GridCellSizeFor(rules),
         HeaderBytes = EvolutionSnapshotLayout.HeaderSizeInBytes,
         DotBytes = EvolutionSnapshotLayout.DotSizeInBytes,
         MaximumEntropySources = rules.MaximumEntropySourceCount,

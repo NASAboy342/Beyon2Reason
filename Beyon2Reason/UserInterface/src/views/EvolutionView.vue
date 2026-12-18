@@ -74,6 +74,7 @@ function openMenu(event: MouseEvent) {
       { id: 'pause', label: evolution.paused ? 'Resume' : 'Pause', icon: evolution.paused ? 'play' : 'pause', shortcut: 'Space', separatorBefore: true, run: () => evolution.togglePause() },
       { id: 'save', label: 'Save world', icon: 'save', run: () => evolution.saveWorld(defaultSaveName()) },
       { id: 'reset', label: 'New world', icon: 'refresh', shortcut: 'R', run: () => evolution.reset() },
+      { id: 'grid', label: evolution.showDotGrid ? 'Hide dot grid' : 'Show dot grid', icon: 'hash', shortcut: 'B', run: () => evolution.toggleDotGrid() },
       { id: 'fit', label: 'Fit view', icon: 'maximize', shortcut: '0', run: fit },
     ]) as MenuItem[],
   )
@@ -126,6 +127,19 @@ function openMenu(event: MouseEvent) {
         @click="fit"
       >
         <AppIcon name="maximize" :size="15" />
+      </button>
+
+      <button
+        type="button"
+        data-testid="grid-toggle"
+        :aria-pressed="evolution.showDotGrid"
+        class="inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-[12px] font-semibold"
+        :class="evolution.showDotGrid ? 'border-accent-border bg-accent-soft text-accent' : 'border-control-border bg-surface text-text-secondary hover:bg-surface-hover'"
+        title="Show the dot grid: the cells the physics sorts dots into, with the number of dots in each (B)"
+        @click="evolution.toggleDotGrid()"
+      >
+        <AppIcon name="hash" :size="13" />
+        Dot grid
       </button>
 
       <span class="mx-1 h-5 w-px bg-border" aria-hidden="true" />
@@ -203,11 +217,14 @@ function openMenu(event: MouseEvent) {
           :tool="evolution.tool"
           :selected-organism-id="evolution.selectedOrganismId"
           :dot-radii="dotRadii"
+          :show-grid="evolution.showDotGrid"
+          :grid-cell-size="evolution.info?.gridCellSize ?? 0"
           @toggle-pause="evolution.togglePause()"
           @reset="evolution.reset()"
           @pick="onPick"
           @use-tool="onUseTool"
           @select-tool="chooseTool"
+          @toggle-grid="evolution.toggleDotGrid()"
           @error="evolution.setError"
           @contextmenu="openMenu"
         />

@@ -7,6 +7,8 @@ public class EvolutionInformation
     public float WorldWidth { get; set; }
     public float WorldHeight { get; set; }
     public int TicksPerSecond { get; set; }
+    /// <summary>Side of one cell of the dot grid (the spatial index of the physics), in world units. The grid starts at 0,0 and covers the world.</summary>
+    public float GridCellSize { get; set; }
     public int HeaderBytes { get; set; }
     public int DotBytes { get; set; }
     public int MaximumEntropySources { get; set; }
