@@ -1,21 +1,6 @@
 import { expect, type Locator, type Page } from '@playwright/test'
 
-export const SIM_ROUTE = '/#/simulation'
-
-export async function openSim(page: Page) {
-  await page.goto(SIM_ROUTE)
-  await expect(page.getByTestId('sim-status')).toHaveAttribute('data-status', /live|paused/, { timeout: 15_000 })
-}
-
 export const numberOf = async (loc: Locator): Promise<number> => Number(((await loc.textContent()) ?? '').replace(/[^\d.]/g, ''))
-
-/** Puts the simulation into a known state (10 000 units, running) whatever an earlier test left behind. */
-export async function normalise(page: Page) {
-  if ((await page.getByTestId('sim-status').getAttribute('data-status')) === 'paused') await page.getByTestId('pause-toggle').click()
-  await page.getByTestId('count-10000').click()
-  await expect(page.getByTestId('stat-units')).toHaveText('10,000')
-  await expect(page.getByTestId('sim-status')).toHaveAttribute('data-status', 'live')
-}
 
 /**
  * Counts saturated pixels (the team colours; the background and the floor are grey) in a screenshot of the canvas.
@@ -41,4 +26,3 @@ export async function colouredPixels(page: Page, canvas: Locator): Promise<numbe
   }, png)
 }
 
-export const tickOf = (page: Page) => numberOf(page.getByTestId('stat-tick'))

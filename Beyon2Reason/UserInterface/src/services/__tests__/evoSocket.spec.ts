@@ -1,6 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { EvolutionSocket } from '../evoSocket'
-import type { SocketStatus } from '../simSocket'
+import { EvolutionSocket, type SocketStatus } from '../evoSocket'
 
 class FakeSocket {
   static instances: FakeSocket[] = []

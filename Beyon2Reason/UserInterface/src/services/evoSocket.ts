@@ -1,6 +1,7 @@
 import { backoffMs, buildEvolutionUrl } from '@/helpers/simUrl'
 import { parseEvolutionStats, parseOrganismDetail, type EvolutionStats, type OrganismDetail } from '@/helpers/evolutionStats'
-import type { SocketStatus } from './simSocket'
+
+export type SocketStatus = 'connecting' | 'live' | 'reconnecting' | 'closed'
 
 /** What the client may send (see Api/EvolutionEndpoints.cs). */
 export type EvolutionCommand =

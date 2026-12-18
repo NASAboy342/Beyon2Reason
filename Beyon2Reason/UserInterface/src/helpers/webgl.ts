@@ -1,4 +1,4 @@
-/** Shader helpers shared by the game renderer (SimCanvas keeps its own copy for now). */
+/** Shader helpers for the evolution renderer. */
 export function compileShader(gl: WebGL2RenderingContext, type: number, source: string): WebGLShader {
   const shader = gl.createShader(type)!
   gl.shaderSource(shader, source)

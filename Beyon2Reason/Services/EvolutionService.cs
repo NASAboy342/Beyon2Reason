@@ -8,7 +8,7 @@ namespace Beyon2Reason.Services;
 
 /// <summary>
 /// Owns the evolution world and its tick thread (30 Hz, drift-free, sleeping while nobody watches). Commands are queued and applied at the
-/// start of a tick; every tick is encoded into a ring of frame buffers that senders borrow (the same ring as the war simulation uses).
+/// start of a tick; every tick is encoded into a ring of frame buffers that senders borrow.
 /// </summary>
 public sealed class EvolutionService : IEvolutionService, IDisposable
 {

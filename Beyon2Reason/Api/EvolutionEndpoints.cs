@@ -16,7 +16,7 @@ public static class EvolutionEndpoints
         webApplication.MapGet("/api/evo/info", () =>
             EndpointHelpers.Try(() => Task.FromResult(JsonHelper.Ok(service.GetInformation()))));
 
-        // The middleware ignores a request another UseWebSockets already prepared, so this stays correct next to the simulation endpoints.
+        // The middleware ignores a request another UseWebSockets already prepared.
         webApplication.UseWebSockets(new WebSocketOptions { KeepAliveInterval = TimeSpan.FromSeconds(20) });
         webApplication.Map("/evo", async (HttpContext httpContext) =>
         {

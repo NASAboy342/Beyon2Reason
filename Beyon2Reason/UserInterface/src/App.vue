@@ -10,10 +10,7 @@ const themeStore = useThemeStore()
 const sidebar = useSidebarCollapse('beyon2reason-sidebar-collapsed')
 
 const items: SidebarItem[] = [
-  { to: '/', label: 'Home', icon: 'dashboard', testId: 'nav-home' },
-  { to: '/simulation', label: 'Simulation', icon: 'network', testId: 'nav-simulation' },
-  { to: '/game', label: 'Game', icon: 'game', testId: 'nav-game' },
-  { to: '/evolution', label: 'Evolution', icon: 'dna', testId: 'nav-evolution' },
+  { to: '/', label: 'Evolution', icon: 'dna', testId: 'nav-evolution' },
 ]
 </script>
 

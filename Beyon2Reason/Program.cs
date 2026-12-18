@@ -15,11 +15,6 @@ var webApplication = PhotinoServer.CreateStaticFileServer(args, out string baseU
 
 var serviceCollection = new ServiceCollection();
 serviceCollection.AddSingleton<IApplicationInformationService, ApplicationInformationService>();
-serviceCollection.AddSingleton(new SimulationOptions());
-serviceCollection.AddSingleton<ISimulationService, SimulationService>();
-serviceCollection.AddSingleton<IUnitDefinitionCatalog>(_ => UnitDefinitionCatalog.LoadFromFile(GameDataPaths.UnitDefinitionsFilePath()));
-serviceCollection.AddSingleton<IGameRulesService>(serviceProvider =>
-    GameRulesService.LoadFromFile(GameDataPaths.GameRulesFilePath(), serviceProvider.GetRequiredService<IUnitDefinitionCatalog>()));
 serviceCollection.AddSingleton<IEvolutionRulesService>(_ => EvolutionRulesService.LoadFromFile(GameDataPaths.EvolutionRulesFilePath()));
 // BEYON2REASON_THREADS: how many threads the evolution tick may use (1 = none, unset or 0 = every core); handy to compare under a debugger.
 int evolutionThreads = int.TryParse(Environment.GetEnvironmentVariable("BEYON2REASON_THREADS"), out int requestedThreads) ? requestedThreads : 0;
@@ -31,7 +26,6 @@ var serviceProvider = serviceCollection.BuildServiceProvider();
 // Load the game data now so a broken data file stops the start with a clear message instead of failing later.
 try
 {
-    serviceProvider.GetRequiredService<IGameRulesService>();
     serviceProvider.GetRequiredService<IEvolutionRulesService>();
 }
 catch (InvalidOperationException exception)
@@ -65,21 +59,20 @@ applicationUrl = $"{baseUrl}/index.html?v={DateTimeOffset.UtcNow.ToUnixTimeSecon
 #endif
 
 webApplication.MapApplicationEndpoints(serviceProvider.GetRequiredService<IApplicationInformationService>());
-webApplication.MapSimulationEndpoints(serviceProvider.GetRequiredService<ISimulationService>());
 webApplication.MapEvolutionEndpoints(serviceProvider.GetRequiredService<IEvolutionService>());
 webApplication.MapEvolutionSaveEndpoints(serviceProvider.GetRequiredService<IEvolutionSaveService>());
-webApplication.MapGameEndpoints(serviceProvider.GetRequiredService<IUnitDefinitionCatalog>(), serviceProvider.GetRequiredService<IGameRulesService>());
 
 var window = new PhotinoWindow()
     .SetTitle("Beyon2Reason")
-    .SetSize(new System.Drawing.Size(1280, 800))
+    .SetSize(new System.Drawing.Size(1280, 800)) // the size the window returns to when un-maximised
     .Center()
-    .SetResizable(true);
+    .SetResizable(true)
+    .SetMaximized(true);
 
 _ = webApplication.RunAsync(); // runs in the background while the window blocks this thread
 window.Load(applicationUrl);
 window.WaitForClose();
-serviceProvider.Dispose(); // stops the simulation thread
+serviceProvider.Dispose(); // stops the evolution thread
 
 #if DEBUG
 try { File.Delete(portFilePath); } catch { /* best effort */ }

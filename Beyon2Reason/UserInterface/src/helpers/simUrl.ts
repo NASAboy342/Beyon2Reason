@@ -1,9 +1,4 @@
-/** ws(s)://host/sim for the page's own origin: Vite proxies it in dev, the same server answers it in the packaged app. */
-export function buildSimUrl(location: { protocol: string; host: string }): string {
-  return `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/sim`
-}
-
-/** ws(s)://host/evo: the evolution world's stream (same proxy and server as /sim). */
+/** ws(s)://host/evo: the evolution world's stream (Vite proxies it in dev, the same server answers it in the packaged app). */
 export function buildEvolutionUrl(location: { protocol: string; host: string }): string {
   return `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/evo`
 }

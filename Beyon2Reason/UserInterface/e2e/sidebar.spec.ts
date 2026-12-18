@@ -13,7 +13,7 @@ test.describe('collapsible sidebar (factory standard)', () => {
     await expect(sidebar).toHaveAttribute('data-collapsed', 'true')
     await expect.poll(async () => (await sidebar.boundingBox())!.width).toBeLessThan(wide / 2)
     await expect(page.getByTestId('sidebar-brand')).toHaveCount(0)
-    for (const id of ['nav-home', 'nav-simulation', 'nav-game', 'nav-evolution']) {
+    for (const id of ['nav-evolution']) {
       const item = page.getByTestId(id)
       await expect(item).toBeVisible()
       expect(await item.getAttribute('aria-label')).toBeTruthy()

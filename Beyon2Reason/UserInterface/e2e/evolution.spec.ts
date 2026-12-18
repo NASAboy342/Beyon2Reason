@@ -4,7 +4,7 @@ import { colouredPixels, numberOf } from './helpers'
 /** Runs against the REAL app: Vite on 5173 and the C# backend. The evolution world is shared, so each test starts a new world. */
 
 async function openEvolution(page: Page) {
-  await page.goto('/#/evolution')
+  await page.goto('/#/')
   await expect(page.getByTestId('evolution-status')).toHaveAttribute('data-status', /live|paused/, { timeout: 15_000 })
   if ((await page.getByTestId('evolution-status').getAttribute('data-status')) === 'paused') await page.getByTestId('pause-toggle').click()
   await page.getByTestId('speed-1').click()
@@ -110,12 +110,8 @@ test('keys pick tools and the canvas is keyboard-operable', async ({ page }) => 
   await page.keyboard.press(' ')
 })
 
-test('the overlay is decorative and the other views still work', async ({ page }) => {
+test('the overlay is decorative', async ({ page }) => {
   expect(await page.getByTestId('evolution-overlay').evaluate((el) => getComputedStyle(el).pointerEvents)).toBe('none')
-  await page.getByTestId('nav-simulation').click()
-  await expect(page.getByTestId('sim-status')).toHaveAttribute('data-status', /live|paused/, { timeout: 15_000 })
-  await page.getByTestId('nav-evolution').click()
-  await expect(page.getByTestId('evolution-status')).toHaveAttribute('data-status', /live|paused/, { timeout: 15_000 })
 })
 
 test('save a world, change it, continue the save, delete it (the backend runs on a temp data folder)', async ({ page }) => {
