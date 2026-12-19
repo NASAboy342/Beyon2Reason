@@ -225,6 +225,7 @@ function openMenu(event: MouseEvent) {
           @use-tool="onUseTool"
           @select-tool="chooseTool"
           @toggle-grid="evolution.toggleDotGrid()"
+          @recovered="evolution.clearError()"
           @error="evolution.setError"
           @contextmenu="openMenu"
         />

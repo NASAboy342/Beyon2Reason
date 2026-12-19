@@ -200,3 +200,19 @@ test('the dot grid toggle shows the cells, counts every dot once, is remembered,
   await expect(page.getByTestId('grid-toggle')).toHaveAttribute('aria-pressed', 'true')
   await page.getByTestId('grid-toggle').click()
 })
+
+test('a graphics context that is lost and never restored is rebuilt: the world draws again and the message goes away', async ({ page }) => {
+  const canvas = page.getByTestId('evolution-canvas')
+  await expect.poll(() => colouredPixels(page, canvas), { timeout: 8000 }).toBeGreaterThan(200)
+  // Lose the context for good (no restoreContext), and mark the element so a replaced canvas can be told apart.
+  await canvas.evaluate((element) => {
+    ;(element as HTMLCanvasElement & { oldCanvas?: boolean }).oldCanvas = true
+    ;(element as HTMLCanvasElement).getContext('webgl2')!.getExtension('WEBGL_lose_context')!.loseContext()
+  })
+  await expect(page.getByTestId('evolution-error')).toContainText(/graphics context was lost/)
+  // After the wait the canvas is replaced; the new one draws and the message is dropped.
+  await expect(page.getByTestId('evolution-error')).toHaveCount(0, { timeout: 8000 })
+  expect(await page.getByTestId('evolution-canvas').evaluate((element) => (element as HTMLCanvasElement & { oldCanvas?: boolean }).oldCanvas === true)).toBe(false)
+  await expect.poll(() => colouredPixels(page, page.getByTestId('evolution-canvas')), { timeout: 8000 }).toBeGreaterThan(200)
+  await expect.poll(() => numberOf(page.getByTestId('overlay-dots')), { timeout: 8000 }).toBeGreaterThan(300)
+})

@@ -9,7 +9,7 @@
  * and the count when the cell is big enough on screen. Keys (canvas focused): B shows/hides it, Space pause/resume, Enter uses the tool at the centre of the view, R reset, 0 fit, arrows pan, + / - zoom,
  * and a letter picks a tool (see helpers/evolutionTools.ts).
  */
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { cameraUniforms, fitCamera, pan, screenToWorld, worldToScreen, wheelFactor, zoomAt, type Camera } from '@/helpers/camera'
 import { parseCssColor } from '@/helpers/color'
 import { countDotsPerCell, dotGridLayout, MINIMUM_LABEL_CELL_PIXELS, occupancyAlpha, type DotGridLayout } from '@/helpers/dotGrid'
@@ -43,6 +43,8 @@ const emit = defineEmits<{
   useTool: [worldX: number, worldY: number]
   selectTool: [tool: ToolId]
   toggleGrid: []
+  /** The graphics context came back (or was rebuilt) after a loss: the caller can drop the "lost" message. */
+  recovered: []
   error: [message: string]
 }>()
 
@@ -351,20 +353,35 @@ function initGl() {
   gl.bindVertexArray(null)
 
   uploadedFrame = null
+  bufferCapacities.clear()
   readColors()
   writeTypeTables()
 }
 
+/**
+ * Writes `data` into a GPU buffer. The buffer keeps its storage between frames and only grows (by half again) when the data no longer fits:
+ * calling bufferData with a new size 30 times a second for hours makes the GPU allocate and free memory all the time, which is a
+ * suspect for the graphics context being lost in a long-running window.
+ */
+const bufferCapacities = new Map<WebGLBuffer, number>()
+function writeBuffer(target: number, buffer: WebGLBuffer | null, data: ArrayBufferView) {
+  if (!gl || !buffer) return
+  gl.bindBuffer(target, buffer)
+  const capacity = bufferCapacities.get(buffer) ?? 0
+  if (data.byteLength > capacity) {
+    const grown = Math.max(1024, Math.ceil(data.byteLength * 1.5))
+    gl.bufferData(target, grown, gl.DYNAMIC_DRAW)
+    bufferCapacities.set(buffer, grown)
+  }
+  if (data.byteLength > 0) gl.bufferSubData(target, 0, data)
+}
+
 function upload(frame: EvolutionFrame) {
   if (!gl) return
-  gl.bindBuffer(gl.ARRAY_BUFFER, dotBuffer)
-  gl.bufferData(gl.ARRAY_BUFFER, frame.dotWords, gl.DYNAMIC_DRAW)
-  gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, bondIndexBuffer)
-  gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, frame.bonds, gl.DYNAMIC_DRAW)
-  gl.bindBuffer(gl.ARRAY_BUFFER, photonBuffer)
-  gl.bufferData(gl.ARRAY_BUFFER, frame.photons, gl.DYNAMIC_DRAW)
-  gl.bindBuffer(gl.ARRAY_BUFFER, sourceBuffer)
-  gl.bufferData(gl.ARRAY_BUFFER, frame.sources, gl.DYNAMIC_DRAW)
+  writeBuffer(gl.ARRAY_BUFFER, dotBuffer, frame.dotWords)
+  writeBuffer(gl.ELEMENT_ARRAY_BUFFER, bondIndexBuffer, frame.bonds)
+  writeBuffer(gl.ARRAY_BUFFER, photonBuffer, frame.photons)
+  writeBuffer(gl.ARRAY_BUFFER, sourceBuffer, frame.sources)
   uploadedFrame = frame
 }
 
@@ -642,34 +659,73 @@ function onKeydown(event: KeyboardEvent) {
   }
 }
 
+/**
+ * A lost graphics context normally comes back by itself (`webglcontextrestored`). In a long-running desktop window it sometimes does not:
+ * then the canvas stays blank for good. So after a short wait the canvas element is replaced (`canvasKey`), which asks the browser for a
+ * brand-new context; this is tried a few times, then it gives up with a message.
+ */
+const RESTORE_WAIT_MILLISECONDS = 1500
+const MAXIMUM_REBUILD_ATTEMPTS = 5
+const canvasKey = ref(0)
+let restoreTimer: ReturnType<typeof setTimeout> | undefined
+let rebuildAttempts = 0
+
 function onContextLost(event: Event) {
   event.preventDefault()
   cancelAnimationFrame(raf)
   gl = null
   emit('error', 'The graphics context was lost. Waiting for it to come back…')
-}
-function onContextRestored() {
-  initGl()
-  if (gl) raf = requestAnimationFrame(draw)
+  clearTimeout(restoreTimer)
+  restoreTimer = setTimeout(rebuildCanvas, RESTORE_WAIT_MILLISECONDS)
 }
 
-onMounted(() => {
-  const element = canvas.value!
-  element.addEventListener('webglcontextlost', onContextLost)
-  element.addEventListener('webglcontextrestored', onContextRestored)
+function onContextRestored() {
+  clearTimeout(restoreTimer)
   initGl()
+  if (gl) {
+    rebuildAttempts = 0
+    raf = requestAnimationFrame(draw)
+    emit('recovered')
+  }
+}
+
+/** Replaces the canvas element so the browser creates a fresh WebGL context for it. */
+async function rebuildCanvas() {
+  if (gl) return // it came back in the meantime
+  rebuildAttempts++
+  if (rebuildAttempts > MAXIMUM_REBUILD_ATTEMPTS) {
+    emit('error', 'The graphics context could not be recovered. Reload the window (⌘R) to draw the world again.')
+    return
+  }
+  cancelAnimationFrame(raf)
+  canvasKey.value++
+  await nextTick()
+  startRenderer()
+  if (gl) {
+    rebuildAttempts = 0
+    emit('recovered')
+  } else restoreTimer = setTimeout(rebuildCanvas, RESTORE_WAIT_MILLISECONDS)
+}
+
+/** Sets up the context, the size watching and the draw loop for the canvas element that is on the page now. */
+function startRenderer() {
+  const element = canvas.value
+  if (!element) return
+  initGl()
+  resizeObserver?.disconnect()
   resizeObserver = new ResizeObserver(resize)
   resizeObserver.observe(element)
   resize()
+  gridContext = null // a new element has a new 2D layer too
   if (gl) raf = requestAnimationFrame(draw)
-})
+}
+
+onMounted(startRenderer)
 
 onBeforeUnmount(() => {
+  clearTimeout(restoreTimer)
   cancelAnimationFrame(raf)
   resizeObserver?.disconnect()
-  const element = canvas.value
-  element?.removeEventListener('webglcontextlost', onContextLost)
-  element?.removeEventListener('webglcontextrestored', onContextRestored)
   gl?.getExtension('WEBGL_lose_context')?.loseContext()
   gl = null
 })
@@ -686,6 +742,7 @@ const cursorClass = computed(() => (props.tool === 'select' ? 'cursor-crosshair'
   <div class="relative h-full w-full overflow-hidden rounded-card">
     <canvas
       ref="canvas"
+      :key="canvasKey"
       class="block h-full w-full touch-none rounded-card bg-surface-muted outline-none focus-visible:ring-2 focus-visible:ring-accent"
       :class="cursorClass"
       data-testid="evolution-canvas"
@@ -695,6 +752,8 @@ const cursorClass = computed(() => (props.tool === 'select' ? 'cursor-crosshair'
       :data-drawn-dots="drawnDots"
       :data-zoom="zoomReadout.toFixed(3)"
       :data-tool="tool"
+      @webglcontextlost="onContextLost"
+      @webglcontextrestored="onContextRestored"
       @pointerdown="onPointerDown"
       @pointermove="onPointerMove"
       @pointerup="onPointerUp"
