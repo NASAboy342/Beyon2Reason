@@ -9,8 +9,8 @@ namespace Beyon2Reason.Services;
 /// </summary>
 public class EvolutionGenomeMutator
 {
-    const int MaximumHiddenNeuronCount = 32;
-    const int MaximumConnectionCount = 400;
+    const int MaximumHiddenNeuronCount = EvolutionGenomeLimits.MaximumHiddenNeuronCount;
+    const int MaximumConnectionCount = EvolutionGenomeLimits.MaximumConnectionCount;
 
     readonly EvolutionRules rules;
     readonly Random random;
@@ -189,20 +189,20 @@ public class EvolutionGenomeMutator
         switch (random.Next(5))
         {
             case 0:
-                genome.ReproductionFraction = Math.Clamp(genome.ReproductionFraction + Gaussian() * 0.05f, 0.3f, 1f);
+                genome.ReproductionFraction = Math.Clamp(genome.ReproductionFraction + Gaussian() * 0.05f, EvolutionGenomeLimits.MinimumReproductionFraction, EvolutionGenomeLimits.MaximumReproductionFraction);
                 break;
             case 1:
                 genome.ReproductionCooldownSeconds = Math.Clamp(genome.ReproductionCooldownSeconds * (1 + Gaussian() * 0.15f),
                     rules.MinimumReproductionCooldownSeconds, rules.MaximumReproductionCooldownSeconds);
                 break;
             case 2:
-                genome.OffspringEnergy = Math.Clamp(genome.OffspringEnergy + Gaussian() * 0.25f, 0.4f, 8f);
+                genome.OffspringEnergy = Math.Clamp(genome.OffspringEnergy + Gaussian() * 0.25f, EvolutionGenomeLimits.MinimumOffspringEnergy, EvolutionGenomeLimits.MaximumOffspringEnergy);
                 break;
             case 3:
-                genome.DispersalDistance = Math.Clamp(genome.DispersalDistance + Gaussian() * 2f, 3f, 40f);
+                genome.DispersalDistance = Math.Clamp(genome.DispersalDistance + Gaussian() * 2f, EvolutionGenomeLimits.MinimumDispersalDistance, EvolutionGenomeLimits.MaximumDispersalDistance);
                 break;
             default:
-                genome.MutationChance = Math.Clamp(genome.MutationChance + Gaussian() * 0.05f, 0.1f, 0.95f);
+                genome.MutationChance = Math.Clamp(genome.MutationChance + Gaussian() * 0.05f, EvolutionGenomeLimits.MinimumMutationChance, EvolutionGenomeLimits.MaximumMutationChance);
                 break;
         }
     }

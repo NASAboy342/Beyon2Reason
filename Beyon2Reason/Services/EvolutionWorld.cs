@@ -237,7 +237,10 @@ public partial class EvolutionWorld
         dot.NutritionValue = typeRules.Nutrition;
     }
 
-    static float BondRestDistance(EvolutionDot parent, EvolutionDot child) => (parent.Radius + child.Radius) * 1.05f;
+    /// <summary>A bond rests at (both radii added) × this; the designer reads it so its picture matches the physics.</summary>
+    public const float BondDistanceFactor = 1.05f;
+
+    static float BondRestDistance(EvolutionDot parent, EvolutionDot child) => (parent.Radius + child.Radius) * BondDistanceFactor;
 
     static void PlaceOnBond(EvolutionDot dot, EvolutionDot parent)
     {

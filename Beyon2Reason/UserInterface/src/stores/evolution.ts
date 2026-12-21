@@ -1,5 +1,6 @@
 import { markRaw, ref, shallowRef } from 'vue'
 import { defineStore } from 'pinia'
+import { creatureApi, type CreatureInfo } from '@/services/creatureApi'
 import { evoApi, type EvolutionInfo, type EvolutionSave } from '@/services/evoApi'
 import { EvolutionSocket, type EvolutionCommand, type SocketStatus } from '@/services/evoSocket'
 import { EvolutionFrameError, EVOLUTION_VERSION, parseEvolutionFrame, type EvolutionFrame } from '@/helpers/evolutionFrame'
@@ -10,6 +11,15 @@ export type EvolutionStatus = 'connecting' | 'live' | 'paused' | 'reconnecting' 
 
 const READOUT_INTERVAL_MS = 250
 const DOT_GRID_STORAGE_KEY = 'beyon2reason-show-dot-grid'
+const CREATURE_STORAGE_KEY = 'beyon2reason-selected-creature'
+
+function readSelectedCreature(): string | null {
+  try {
+    return localStorage.getItem(CREATURE_STORAGE_KEY)
+  } catch {
+    return null
+  }
+}
 
 function readShowDotGrid(): boolean {
   try {
@@ -36,6 +46,9 @@ export const useEvolutionStore = defineStore('evolution', () => {
   const speed = ref(1)
   /** Draw the dot grid (the physics' spatial index, with the dots per cell) over the world. Remembered between visits. */
   const showDotGrid = ref(readShowDotGrid())
+  /** The creatures the user designed (the Creature tool's list) and the one the tool drops. */
+  const creatures = ref<CreatureInfo[]>([])
+  const selectedCreatureId = ref<string | null>(readSelectedCreature())
   const saves = ref<EvolutionSave[]>([])
   /** True while a save, load or delete is in progress (the buttons wait). */
   const savesBusy = ref(false)
@@ -177,8 +190,41 @@ export const useEvolutionStore = defineStore('evolution', () => {
 
   /** The current tool applied at a world point (the picking tool 'select' is done by the canvas, which knows the frame). */
   function useToolAt(toolId: ToolId, worldX: number, worldY: number): boolean {
+    if (toolId === 'creature') return dropCreature(worldX, worldY)
     const command = toolCommand(toolId, worldX, worldY)
     return command ? send(command) : false
+  }
+
+  async function refreshCreatures() {
+    try {
+      creatures.value = await creatureApi.list()
+      if (selectedCreatureId.value && !creatures.value.some((creature) => creature.id === selectedCreatureId.value)) selectedCreatureId.value = null
+      if (!selectedCreatureId.value && creatures.value.length > 0) selectCreature(creatures.value[0]!.id)
+    } catch (e) {
+      error.value = e instanceof Error ? e.message : String(e)
+    }
+  }
+
+  function selectCreature(id: string | null) {
+    selectedCreatureId.value = id
+    try {
+      if (id) localStorage.setItem(CREATURE_STORAGE_KEY, id)
+      else localStorage.removeItem(CREATURE_STORAGE_KEY)
+    } catch {
+      /* storage unavailable: the choice just is not remembered */
+    }
+  }
+
+  /** Drops the chosen designed creature at a world point; the answer comes later, a refusal shows as the error banner. */
+  function dropCreature(worldX: number, worldY: number): boolean {
+    if (!selectedCreatureId.value) {
+      error.value = 'Design and save a creature first (Design page), then pick it in the Creature list.'
+      return false
+    }
+    void creatureApi
+      .spawn(selectedCreatureId.value, Math.round(worldX * 10) / 10, Math.round(worldY * 10) / 10)
+      .catch((e) => (error.value = e instanceof Error ? e.message : String(e)))
+    return true
   }
 
   async function refreshSaves() {
@@ -223,7 +269,10 @@ export const useEvolutionStore = defineStore('evolution', () => {
       return `Deleted “${save.name}”.`
     })
 
-  const setTool = (next: ToolId) => (tool.value = next)
+  const setTool = (next: ToolId) => {
+    tool.value = next
+    if (next === 'creature') void refreshCreatures() // the list may have changed on the Design page
+  }
   const toggleDotGrid = () => {
     showDotGrid.value = !showDotGrid.value
     try {
@@ -236,8 +285,8 @@ export const useEvolutionStore = defineStore('evolution', () => {
   const setError = (message: string) => (error.value = message)
 
   return {
-    info, status, error, stats, history, saves, savesBusy, notice, selectedOrganismId, organism, tool, speed, frames, showDotGrid,
+    info, status, error, stats, history, saves, creatures, selectedCreatureId, savesBusy, notice, selectedOrganismId, organism, tool, speed, frames, showDotGrid,
     paused, tick, dotCount, photonCount, serverTickMs, framesPerSecond, worldWidth, worldHeight,
-    start, stop, refreshSaves, saveWorld, loadSave, deleteSave, send, pause, resume, togglePause, reset, setSpeed, inspect, useToolAt, setTool, toggleDotGrid, clearError, setError,
+    start, stop, refreshSaves, refreshCreatures, selectCreature, saveWorld, loadSave, deleteSave, send, pause, resume, togglePause, reset, setSpeed, inspect, useToolAt, setTool, toggleDotGrid, clearError, setError,
   }
 })

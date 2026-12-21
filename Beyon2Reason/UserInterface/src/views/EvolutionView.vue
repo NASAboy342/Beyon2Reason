@@ -13,6 +13,7 @@ import { defaultSaveName } from '@/helpers/evolutionStats'
 import { DOT_KINDS, DOT_TYPES } from '@/helpers/evolutionKinds'
 import { findSourceAt } from '@/helpers/evolutionFrame'
 import { SPEEDS, TOOLS, type ToolId } from '@/helpers/evolutionTools'
+import { RouterLink } from 'vue-router'
 import { useEvolutionStore, type EvolutionStatus } from '@/stores/evolution'
 
 const evolution = useEvolutionStore()
@@ -20,7 +21,10 @@ const menu = useContextMenu()
 const canvas = ref<InstanceType<typeof EvolutionCanvas> | null>(null)
 const numbers = new Intl.NumberFormat('en-US')
 
-onMounted(() => evolution.start())
+onMounted(() => {
+  evolution.start()
+  void evolution.refreshCreatures() // so the context menu and the Creature tool know the designs from the first click
+})
 onBeforeUnmount(() => evolution.stop())
 
 const STATUS: Record<EvolutionStatus, { icon: IconName; label: string; classes: string }> = {
@@ -36,6 +40,7 @@ const dotRadii = computed(() => DOT_TYPES.map((name) => evolution.info?.dotRadii
 // One function per action: the toolbar button, the key and the context-menu item all call the same thing.
 const fit = () => canvas.value?.fit()
 const chooseTool = (tool: ToolId) => evolution.setTool(tool)
+const selectedCreatureName = computed(() => evolution.creatures.find((creature) => creature.id === evolution.selectedCreatureId)?.name ?? null)
 const toolLabel = (tool: ToolId) => TOOLS.find((t) => t.id === tool)!
 
 function onPick(organismId: number | null) {
@@ -69,6 +74,14 @@ function openMenu(event: MouseEvent) {
       { id: 'drop-plant', label: 'Drop a plant here', icon: 'leaf', shortcut: 'P', separatorBefore: true, run: at('plant') },
       { id: 'drop-grazer', label: 'Drop a grazer here', icon: 'bug', shortcut: 'G', run: at('grazer') },
       { id: 'drop-hunter', label: 'Drop a hunter here', icon: 'skull', shortcut: 'H', run: at('hunter') },
+      {
+        id: 'drop-creature',
+        label: selectedCreatureName.value ? `Drop “${selectedCreatureName.value}” here` : 'Drop a designed creature here',
+        icon: 'bot',
+        shortcut: 'C',
+        disabled: !selectedCreatureName.value,
+        run: at('creature'),
+      },
       { id: 'drop-food', label: 'Drop food here', icon: 'drumstick', shortcut: 'F', run: at('food') },
       { id: 'smite', label: 'Disaster here', icon: 'flame', shortcut: 'D', danger: true, run: at('smite') },
       { id: 'pause', label: evolution.paused ? 'Resume' : 'Pause', icon: evolution.paused ? 'play' : 'pause', shortcut: 'Space', separatorBefore: true, run: () => evolution.togglePause() },
@@ -184,6 +197,28 @@ function openMenu(event: MouseEvent) {
           <AppIcon :name="tool.icon" :size="13" />
           {{ tool.label }}
         </button>
+      </div>
+
+      <div v-if="evolution.tool === 'creature'" class="flex items-center gap-2" data-testid="creature-picker">
+        <label v-if="evolution.creatures.length > 0" class="relative">
+          <span class="sr-only">Creature to drop</span>
+          <AppIcon name="bot" :size="13" class="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-muted" />
+          <select
+            data-testid="creature-select"
+            :value="evolution.selectedCreatureId ?? ''"
+            class="h-[34px] min-w-[180px] appearance-none rounded-lg border border-control-border bg-surface pl-8 pr-8 text-[12px] font-semibold outline-none focus-visible:ring-2 focus-visible:ring-accent"
+            @change="evolution.selectCreature(($event.target as HTMLSelectElement).value || null)"
+          >
+            <option v-for="creature in evolution.creatures" :key="creature.id" :value="creature.id">{{ creature.name }}</option>
+          </select>
+          <AppIcon name="chevron-down" :size="12" class="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 text-muted" />
+        </label>
+        <p v-else class="m-0 inline-flex items-center gap-2 text-[12px] text-muted" data-testid="creature-empty">
+          <AppIcon name="info" :size="13" /> No designed creature yet.
+          <RouterLink to="/design" data-testid="creature-design-link" class="inline-flex items-center gap-1 font-semibold text-accent">
+            <AppIcon name="pencilLine" :size="12" /> Design one
+          </RouterLink>
+        </p>
       </div>
     </div>
 

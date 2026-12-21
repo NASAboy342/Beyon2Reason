@@ -110,6 +110,17 @@ public sealed class EvolutionService : IEvolutionService, IDisposable
         });
     }
 
+    public void SpawnGenome(EvolutionGenome genome, float positionX, float positionY)
+    {
+        RequireInsideWorld(positionX, positionY);
+        EvolutionGenome copy = genome.Clone();
+        Enqueue(() =>
+        {
+            if (world.OrganismCount < rules.MaximumOrganismCount && world.DotCount < rules.MaximumDotCount - copy.Body.Count)
+                world.SpawnOrganism(copy, positionX, positionY, fullyGrown: true, generation: 0, parentId: 0, parentSpeciesId: 0);
+        });
+    }
+
     public void Smite(float positionX, float positionY, float radius)
     {
         if (radius < 1 || radius > 150)

@@ -5,6 +5,7 @@ const router = createRouter({
   history: createWebHashHistory(),
   routes: [
     { path: '/', name: 'evolution', component: () => import('../views/EvolutionView.vue') },
+    { path: '/design', name: 'design', component: () => import('../views/DesignView.vue') },
     { path: '/:pathMatch(.*)*', redirect: '/' },
   ],
 })

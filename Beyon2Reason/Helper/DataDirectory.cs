@@ -12,4 +12,6 @@ public static class DataDirectory
     }
 
     public static string EvolutionSavesPath() => System.IO.Path.Combine(Path(), "evolution-saves");
+
+    public static string EvolutionCreaturesPath() => System.IO.Path.Combine(Path(), "evolution-creatures");
 }

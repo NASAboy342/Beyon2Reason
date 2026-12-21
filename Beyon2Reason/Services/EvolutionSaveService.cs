@@ -1,11 +1,11 @@
-using System.Text.RegularExpressions;
+using Beyon2Reason.Helper;
 using Beyon2Reason.Models;
 using Beyon2Reason.Repositories;
 
 namespace Beyon2Reason.Services;
 
 /// <summary>The rules of saving: how a name becomes a file name, what a save says about itself, and that a world is only replaced by a whole one.</summary>
-public partial class EvolutionSaveService : IEvolutionSaveService
+public class EvolutionSaveService : IEvolutionSaveService
 {
     const int MaximumNameLength = 60;
     static readonly TimeSpan ActionTimeout = TimeSpan.FromSeconds(20);
@@ -60,17 +60,11 @@ public partial class EvolutionSaveService : IEvolutionSaveService
     }
 
     /// <summary>Lower-case letters, digits, "-" and "_"; everything else becomes one "-". Never contains a path separator or a dot.</summary>
-    public static string IdFromName(string name) => NotAllowed().Replace(name.Trim().ToLowerInvariant(), "-").Trim('-');
+    public static string IdFromName(string name) => CreatureNameHelper.IdFromName(name);
 
     static void RequireValidId(string id)
     {
-        if (!ValidId().IsMatch(id ?? ""))
+        if (!CreatureNameHelper.IsValidId(id))
             throw new ArgumentException("That is not a save id.");
     }
-
-    [GeneratedRegex("[^a-z0-9_]+")]
-    private static partial Regex NotAllowed();
-
-    [GeneratedRegex("^[a-z0-9_][a-z0-9_-]{0,59}$")]
-    private static partial Regex ValidId();
 }

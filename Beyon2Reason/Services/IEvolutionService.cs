@@ -42,6 +42,10 @@ public interface IEvolutionService
     /// <exception cref="ArgumentException">The kind is not one of the seed organisms, or the point is outside the world.</exception>
     void SpawnOrganism(string seedName, float positionX, float positionY);
 
+    /// <summary>Drops a fully grown organism built from the given genome (copied; the caller's genome is never shared with the world).</summary>
+    /// <exception cref="ArgumentException">The point is outside the world.</exception>
+    void SpawnGenome(EvolutionGenome genome, float positionX, float positionY);
+
     /// <exception cref="ArgumentException">The radius is not between 1 and 150, or the point is outside the world.</exception>
     void Smite(float positionX, float positionY, float radius);
 

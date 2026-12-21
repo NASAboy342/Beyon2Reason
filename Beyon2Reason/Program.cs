@@ -21,6 +21,8 @@ int evolutionThreads = int.TryParse(Environment.GetEnvironmentVariable("BEYON2RE
 serviceCollection.AddSingleton<IEvolutionService>(provider => new EvolutionService(provider.GetRequiredService<IEvolutionRulesService>(), evolutionThreads));
 serviceCollection.AddSingleton<IEvolutionSaveRepository>(_ => new EvolutionSaveRepository(DataDirectory.EvolutionSavesPath()));
 serviceCollection.AddSingleton<IEvolutionSaveService, EvolutionSaveService>();
+serviceCollection.AddSingleton<IEvolutionCreatureRepository>(_ => new EvolutionCreatureRepository(DataDirectory.EvolutionCreaturesPath()));
+serviceCollection.AddSingleton<IEvolutionCreatureService, EvolutionCreatureService>();
 var serviceProvider = serviceCollection.BuildServiceProvider();
 
 // Load the game data now so a broken data file stops the start with a clear message instead of failing later.
@@ -61,6 +63,7 @@ applicationUrl = $"{baseUrl}/index.html?v={DateTimeOffset.UtcNow.ToUnixTimeSecon
 webApplication.MapApplicationEndpoints(serviceProvider.GetRequiredService<IApplicationInformationService>());
 webApplication.MapEvolutionEndpoints(serviceProvider.GetRequiredService<IEvolutionService>());
 webApplication.MapEvolutionSaveEndpoints(serviceProvider.GetRequiredService<IEvolutionSaveService>());
+webApplication.MapEvolutionCreatureEndpoints(serviceProvider.GetRequiredService<IEvolutionCreatureService>());
 
 var window = new PhotinoWindow()
     .SetTitle("Beyon2Reason")

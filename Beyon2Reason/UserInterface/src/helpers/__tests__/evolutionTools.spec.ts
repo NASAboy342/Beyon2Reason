@@ -26,8 +26,10 @@ describe('tools', () => {
     expect(toolCommand('smite', 5, 6)).toEqual({ type: 'smite', positionX: 5, positionY: 6, radius: SMITE_RADIUS })
   })
 
-  it('send nothing for inspect (the canvas picks)', () => {
+  it('send nothing for inspect (the canvas picks) and for the creature tool (it spawns over HTTP)', () => {
     expect(toolCommand('select', 1, 2)).toBeNull()
+    expect(toolCommand('creature', 1, 2)).toBeNull()
+    expect(toolByKey('c')?.id).toBe('creature')
   })
 })
 
