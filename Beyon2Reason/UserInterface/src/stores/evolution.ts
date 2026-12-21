@@ -6,12 +6,29 @@ import { EvolutionSocket, type EvolutionCommand, type SocketStatus } from '@/ser
 import { EvolutionFrameError, EVOLUTION_VERSION, parseEvolutionFrame, type EvolutionFrame } from '@/helpers/evolutionFrame'
 import { StatsHistory, type EvolutionStats, type HistoryPoint, type OrganismDetail } from '@/helpers/evolutionStats'
 import { toolCommand, type ToolId } from '@/helpers/evolutionTools'
+import { EFFECTS_STORAGE_KEY, nextEffectsLevel, parseEffectsLevel, type EffectsLevel } from '@/helpers/effectsSettings'
 
 export type EvolutionStatus = 'connecting' | 'live' | 'paused' | 'reconnecting' | 'offline'
 
 const READOUT_INTERVAL_MS = 250
 const DOT_GRID_STORAGE_KEY = 'beyon2reason-show-dot-grid'
 const CREATURE_STORAGE_KEY = 'beyon2reason-selected-creature'
+const MINIMAP_STORAGE_KEY = 'beyon2reason-show-minimap'
+
+function readStored(key: string): string | null {
+  try {
+    return localStorage.getItem(key)
+  } catch {
+    return null
+  }
+}
+function writeStored(key: string, value: string) {
+  try {
+    localStorage.setItem(key, value)
+  } catch {
+    /* storage unavailable: the choice just is not remembered */
+  }
+}
 
 function readSelectedCreature(): string | null {
   try {
@@ -49,6 +66,11 @@ export const useEvolutionStore = defineStore('evolution', () => {
   /** The creatures the user designed (the Creature tool's list) and the one the tool drops. */
   const creatures = ref<CreatureInfo[]>([])
   const selectedCreatureId = ref<string | null>(readSelectedCreature())
+  /** How much the renderer shows (Off, Low, Full) and whether the minimap is on: both remembered between visits. */
+  const effects = ref<EffectsLevel>(parseEffectsLevel(readStored(EFFECTS_STORAGE_KEY)))
+  const showMinimap = ref(readStored(MINIMAP_STORAGE_KEY) !== '0')
+  /** The camera keeps the inspected organism in the middle. */
+  const follow = ref(false)
   const saves = ref<EvolutionSave[]>([])
   /** True while a save, load or delete is in progress (the buttons wait). */
   const savesBusy = ref(false)
@@ -162,6 +184,7 @@ export const useEvolutionStore = defineStore('evolution', () => {
     historyBuffer.clear()
     history.value = []
     selectedOrganismId.value = null
+    follow.value = false
     organism.value = null
   }
 
@@ -184,6 +207,7 @@ export const useEvolutionStore = defineStore('evolution', () => {
 
   function inspect(organismId: number | null) {
     selectedOrganismId.value = organismId
+    if (organismId === null) follow.value = false
     organism.value = null
     send(organismId === null ? { type: 'inspect' } : { type: 'inspect', organismId })
   }
@@ -281,12 +305,28 @@ export const useEvolutionStore = defineStore('evolution', () => {
       /* storage unavailable: the choice just is not remembered */
     }
   }
+  const cycleEffects = () => {
+    effects.value = nextEffectsLevel(effects.value)
+    writeStored(EFFECTS_STORAGE_KEY, effects.value)
+  }
+  const toggleMinimap = () => {
+    showMinimap.value = !showMinimap.value
+    writeStored(MINIMAP_STORAGE_KEY, showMinimap.value ? '1' : '0')
+  }
+  /** Following needs an inspected organism: without one there is nothing to follow. */
+  const toggleFollow = () => {
+    if (!follow.value && selectedOrganismId.value === null) {
+      error.value = 'Inspect an organism first (Inspect tool, click it), then follow it.'
+      return
+    }
+    follow.value = !follow.value
+  }
   const clearError = () => (error.value = null)
   const setError = (message: string) => (error.value = message)
 
   return {
-    info, status, error, stats, history, saves, creatures, selectedCreatureId, savesBusy, notice, selectedOrganismId, organism, tool, speed, frames, showDotGrid,
+    info, status, error, stats, history, effects, showMinimap, follow, saves, creatures, selectedCreatureId, savesBusy, notice, selectedOrganismId, organism, tool, speed, frames, showDotGrid,
     paused, tick, dotCount, photonCount, serverTickMs, framesPerSecond, worldWidth, worldHeight,
-    start, stop, refreshSaves, refreshCreatures, selectCreature, saveWorld, loadSave, deleteSave, send, pause, resume, togglePause, reset, setSpeed, inspect, useToolAt, setTool, toggleDotGrid, clearError, setError,
+    start, stop, refreshSaves, refreshCreatures, selectCreature, saveWorld, loadSave, deleteSave, send, pause, resume, togglePause, reset, setSpeed, inspect, useToolAt, setTool, toggleDotGrid, cycleEffects, toggleMinimap, toggleFollow, clearError, setError,
   }
 })

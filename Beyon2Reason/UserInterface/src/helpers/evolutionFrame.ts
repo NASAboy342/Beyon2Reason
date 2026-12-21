@@ -134,3 +134,31 @@ export function organismCenter(frame: EvolutionFrame, organismId: number): { x: 
   }
   return dots === 0 ? null : { x: sumX / dots, y: sumY / dots, dots }
 }
+
+export interface OrganismSummary {
+  dots: number
+  species: number
+  x: number
+  y: number
+  /** How many dots of each type (index = dot type number). */
+  byType: number[]
+}
+
+/** What an organism is made of, for the hover card: its dots counted by type, its kind and where it is. Null when it is not in the frame. */
+export function describeOrganism(frame: EvolutionFrame, organismId: number): OrganismSummary | null {
+  const byType = new Array<number>(12).fill(0)
+  let dots = 0
+  let sumX = 0
+  let sumY = 0
+  let species = 0
+  for (let dotIndex = 0; dotIndex < frame.header.dotCount; dotIndex++) {
+    if (dotOrganism(frame, dotIndex) !== organismId) continue
+    const meta = dotMeta(frame, dotIndex)
+    byType[metaDotType(meta)] = (byType[metaDotType(meta)] ?? 0) + 1
+    species = metaSpecies(meta)
+    sumX += dotX(frame, dotIndex)
+    sumY += dotY(frame, dotIndex)
+    dots++
+  }
+  return dots === 0 ? null : { dots, species, x: sumX / dots, y: sumY / dots, byType }
+}

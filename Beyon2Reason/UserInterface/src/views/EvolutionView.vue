@@ -13,6 +13,7 @@ import { defaultSaveName } from '@/helpers/evolutionStats'
 import { DOT_KINDS, DOT_TYPES } from '@/helpers/evolutionKinds'
 import { findSourceAt } from '@/helpers/evolutionFrame'
 import { SPEEDS, TOOLS, type ToolId } from '@/helpers/evolutionTools'
+import { EFFECTS_LABEL } from '@/helpers/effectsSettings'
 import { RouterLink } from 'vue-router'
 import { useEvolutionStore, type EvolutionStatus } from '@/stores/evolution'
 
@@ -49,6 +50,7 @@ function onPick(organismId: number | null) {
 
 function onUseTool(worldX: number, worldY: number) {
   evolution.useToolAt(evolution.tool, worldX, worldY)
+  canvas.value?.playEffect(evolution.tool, worldX, worldY)
 }
 
 /** The world point of a right-click; the keyboard menu key sends no coordinates, so it means the middle of the view. */
@@ -64,7 +66,10 @@ function openMenu(event: MouseEvent) {
   const frame = evolution.frames.latest
   const organismId = canvas.value!.organismAt(event.clientX, event.clientY)
   const nearSource = frame ? findSourceAt(frame, point.x, point.y, 25) !== null : false
-  const at = (tool: ToolId) => () => evolution.useToolAt(tool, point.x, point.y)
+  const at = (tool: ToolId) => () => {
+    evolution.useToolAt(tool, point.x, point.y)
+    canvas.value?.playEffect(tool, point.x, point.y)
+  }
   menu.open(
     event,
     tidy([
@@ -87,6 +92,9 @@ function openMenu(event: MouseEvent) {
       { id: 'pause', label: evolution.paused ? 'Resume' : 'Pause', icon: evolution.paused ? 'play' : 'pause', shortcut: 'Space', separatorBefore: true, run: () => evolution.togglePause() },
       { id: 'save', label: 'Save world', icon: 'save', run: () => evolution.saveWorld(defaultSaveName()) },
       { id: 'reset', label: 'New world', icon: 'refresh', shortcut: 'R', run: () => evolution.reset() },
+      { id: 'follow', label: evolution.follow ? 'Stop following' : 'Follow the inspected organism', icon: 'target', shortcut: 'T', separatorBefore: true, disabled: !evolution.follow && evolution.selectedOrganismId === null, run: () => evolution.toggleFollow() },
+      { id: 'effects', label: `${EFFECTS_LABEL[evolution.effects]}: change`, icon: 'wand', shortcut: 'Q', run: () => evolution.cycleEffects() },
+      { id: 'minimap', label: evolution.showMinimap ? 'Hide the map' : 'Show the map', icon: 'map', shortcut: 'M', run: () => evolution.toggleMinimap() },
       { id: 'grid', label: evolution.showDotGrid ? 'Hide dot grid' : 'Show dot grid', icon: 'hash', shortcut: 'B', run: () => evolution.toggleDotGrid() },
       { id: 'fit', label: 'Fit view', icon: 'maximize', shortcut: '0', run: fit },
     ]) as MenuItem[],
@@ -142,6 +150,43 @@ function openMenu(event: MouseEvent) {
         <AppIcon name="maximize" :size="15" />
       </button>
 
+      <button
+        type="button"
+        data-testid="effects-toggle"
+        :data-level="evolution.effects"
+        class="inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-[12px] font-semibold"
+        :class="evolution.effects === 'off' ? 'border-control-border bg-surface text-text-secondary hover:bg-surface-hover' : 'border-accent-border bg-accent-soft text-accent'"
+        :title="`Visual effects: ${evolution.effects}. Off draws the plain world, Low keeps the cheap effects, Full is everything (Q)`"
+        :aria-label="`${EFFECTS_LABEL[evolution.effects]}. Press to change.`"
+        @click="evolution.cycleEffects()"
+      >
+        <AppIcon name="wand" :size="13" />
+        {{ EFFECTS_LABEL[evolution.effects] }}
+      </button>
+      <button
+        type="button"
+        data-testid="follow-toggle"
+        :aria-pressed="evolution.follow"
+        class="inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-[12px] font-semibold"
+        :class="evolution.follow ? 'border-accent-border bg-accent-soft text-accent' : 'border-control-border bg-surface text-text-secondary hover:bg-surface-hover'"
+        title="Keep the inspected organism in the middle of the view (T)"
+        @click="evolution.toggleFollow()"
+      >
+        <AppIcon name="target" :size="13" />
+        Follow
+      </button>
+      <button
+        type="button"
+        data-testid="minimap-toggle"
+        :aria-pressed="evolution.showMinimap"
+        class="inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-[12px] font-semibold"
+        :class="evolution.showMinimap ? 'border-accent-border bg-accent-soft text-accent' : 'border-control-border bg-surface text-text-secondary hover:bg-surface-hover'"
+        title="Show the map of the world (M)"
+        @click="evolution.toggleMinimap()"
+      >
+        <AppIcon name="map" :size="13" />
+        Map
+      </button>
       <button
         type="button"
         data-testid="grid-toggle"
@@ -254,12 +299,18 @@ function openMenu(event: MouseEvent) {
           :dot-radii="dotRadii"
           :show-grid="evolution.showDotGrid"
           :grid-cell-size="evolution.info?.gridCellSize ?? 0"
+          :effects="evolution.effects"
+          :follow="evolution.follow"
+          :show-minimap="evolution.showMinimap"
           @toggle-pause="evolution.togglePause()"
           @reset="evolution.reset()"
           @pick="onPick"
           @use-tool="onUseTool"
           @select-tool="chooseTool"
           @toggle-grid="evolution.toggleDotGrid()"
+          @toggle-follow="evolution.toggleFollow()"
+          @cycle-effects="evolution.cycleEffects()"
+          @toggle-minimap="evolution.toggleMinimap()"
           @recovered="evolution.clearError()"
           @error="evolution.setError"
           @contextmenu="openMenu"
