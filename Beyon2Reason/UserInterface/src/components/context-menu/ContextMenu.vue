@@ -9,7 +9,8 @@ import AppIcon from '@/components/icons/AppIcon.vue'
 import type { IconName } from '@/components/icons/icons'
 import { clampMenu, firstIndex, lastIndex, nextIndex, type MenuItem } from './contextMenu'
 
-const props = defineProps<{ items: MenuItem[]; x: number; y: number; label?: string }>()
+/** `to`: where the menu is teleported. `body` by default; inside a modal <dialog> pass the dialog element (everything outside a modal dialog is inert: a menu on `body` could not be clicked or focused). */
+const props = withDefaults(defineProps<{ items: MenuItem[]; x: number; y: number; label?: string; to?: string | HTMLElement }>(), { label: undefined, to: 'body' })
 const emit = defineEmits<{ close: [] }>()
 
 const root = ref<HTMLElement | null>(null)
@@ -69,7 +70,7 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <Teleport to="body">
+  <Teleport :to="to">
     <div
       ref="root"
       role="menu"

@@ -31,6 +31,7 @@ for (const route of ROUTES) {
     await expect(page.getByTestId('app-shell')).toBeVisible()
     await expect(page.getByTestId('evolution-status')).toHaveAttribute('data-status', /live|paused|offline/, { timeout: 15_000 })
     {
+      await page.getByTestId('saves-open').click()
       await page.getByTestId('save-name').fill('icon audit')
       await page.getByTestId('save-world').click()
       await expect(page.getByTestId('save-icon-audit')).toBeVisible({ timeout: 8000 })

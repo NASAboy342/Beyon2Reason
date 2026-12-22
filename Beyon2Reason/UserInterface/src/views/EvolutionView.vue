@@ -8,7 +8,7 @@ import { useContextMenu } from '@/components/context-menu/useContextMenu'
 import EvolutionCanvas from '@/components/evolution/EvolutionCanvas.vue'
 import EvolutionStatsPanel from '@/components/evolution/EvolutionStatsPanel.vue'
 import OrganismInspector from '@/components/evolution/OrganismInspector.vue'
-import EvolutionSavesPanel from '@/components/evolution/EvolutionSavesPanel.vue'
+import EvolutionSavesDialog from '@/components/evolution/EvolutionSavesDialog.vue'
 import { defaultSaveName } from '@/helpers/evolutionStats'
 import { DOT_KINDS, DOT_TYPES } from '@/helpers/evolutionKinds'
 import { findSourceAt } from '@/helpers/evolutionFrame'
@@ -21,6 +21,16 @@ const evolution = useEvolutionStore()
 const menu = useContextMenu()
 const canvas = ref<InstanceType<typeof EvolutionCanvas> | null>(null)
 const numbers = new Intl.NumberFormat('en-US')
+const savesOpen = ref(false)
+const continued = ref<string | null>(null)
+
+/** Continue brings a save back in place of the world: close the dialog so the result is in view, and say what happened above the world. */
+async function continueSave(save: Parameters<typeof evolution.loadSave>[0]) {
+  if (!(await evolution.loadSave(save))) return
+  savesOpen.value = false
+  continued.value = evolution.notice?.text ?? null
+  setTimeout(() => (continued.value = null), 4500)
+}
 
 onMounted(() => {
   evolution.start()
@@ -91,6 +101,7 @@ function openMenu(event: MouseEvent) {
       { id: 'smite', label: 'Disaster here', icon: 'flame', shortcut: 'D', danger: true, run: at('smite') },
       { id: 'pause', label: evolution.paused ? 'Resume' : 'Pause', icon: evolution.paused ? 'play' : 'pause', shortcut: 'Space', separatorBefore: true, run: () => evolution.togglePause() },
       { id: 'save', label: 'Save world', icon: 'save', run: () => evolution.saveWorld(defaultSaveName()) },
+      { id: 'saves', label: 'Saved worlds…', icon: 'folder', shortcut: 'W', run: () => (savesOpen.value = true) },
       { id: 'reset', label: 'New world', icon: 'refresh', shortcut: 'R', run: () => evolution.reset() },
       { id: 'follow', label: evolution.follow ? 'Stop following' : 'Follow the inspected organism', icon: 'target', shortcut: 'T', separatorBefore: true, disabled: !evolution.follow && evolution.selectedOrganismId === null, run: () => evolution.toggleFollow() },
       { id: 'effects', label: `${EFFECTS_LABEL[evolution.effects]}: change`, icon: 'wand', shortcut: 'Q', run: () => evolution.cycleEffects() },
@@ -150,6 +161,17 @@ function openMenu(event: MouseEvent) {
         <AppIcon name="maximize" :size="15" />
       </button>
 
+      <button
+        type="button"
+        data-testid="saves-open"
+        class="inline-flex items-center gap-1.5 rounded-lg border border-control-border bg-surface px-3 py-2 text-[13px] font-semibold text-text-secondary hover:bg-surface-hover"
+        title="Save this world, or continue one you saved (W)"
+        @click="savesOpen = true"
+      >
+        <AppIcon name="save" :size="14" />
+        Saved worlds
+        <span class="rounded-full bg-surface-muted px-1.5 text-[11px] text-muted" data-testid="saves-count">{{ evolution.saves.length }}</span>
+      </button>
       <button
         type="button"
         data-testid="effects-toggle"
@@ -268,6 +290,15 @@ function openMenu(event: MouseEvent) {
     </div>
 
     <p
+      v-if="continued"
+      class="m-0 flex items-center gap-2 rounded-lg border border-success-border bg-success-bg px-3 py-2 text-[13px] text-success"
+      role="status"
+      data-testid="evolution-notice"
+    >
+      <AppIcon name="check" :size="14" />
+      {{ continued }}
+    </p>
+    <p
       v-if="evolution.error"
       class="m-0 flex items-center gap-2 rounded-lg border border-danger-border bg-danger-bg px-3 py-2 text-[13px] text-danger"
       role="alert"
@@ -311,6 +342,7 @@ function openMenu(event: MouseEvent) {
           @toggle-follow="evolution.toggleFollow()"
           @cycle-effects="evolution.cycleEffects()"
           @toggle-minimap="evolution.toggleMinimap()"
+          @open-saves="savesOpen = true"
           @recovered="evolution.clearError()"
           @error="evolution.setError"
           @contextmenu="openMenu"
@@ -348,14 +380,6 @@ function openMenu(event: MouseEvent) {
           :detail="evolution.organism"
           @close="evolution.inspect(null)"
         />
-        <EvolutionSavesPanel
-          :saves="evolution.saves"
-          :busy="evolution.savesBusy"
-          :notice="evolution.notice?.text ?? null"
-          @save="evolution.saveWorld($event)"
-          @load="evolution.loadSave($event)"
-          @delete="evolution.deleteSave($event)"
-        />
         <EvolutionStatsPanel :stats="evolution.stats" :history="evolution.history" />
         <section class="flex flex-col gap-1.5 rounded-card border border-border bg-surface p-3 shadow-card" data-testid="evolution-legend">
           <h2 class="m-0 flex items-center gap-2 text-[13px] font-semibold"><AppIcon name="list" :size="14" class="text-accent" /> Dots</h2>
@@ -371,6 +395,16 @@ function openMenu(event: MouseEvent) {
       </aside>
     </div>
 
+    <EvolutionSavesDialog
+      :open="savesOpen"
+      :saves="evolution.saves"
+      :busy="evolution.savesBusy"
+      :notice="evolution.notice?.text ?? null"
+      @close="savesOpen = false"
+      @save="evolution.saveWorld($event)"
+      @load="continueSave($event)"
+      @delete="evolution.deleteSave($event)"
+    />
     <ContextMenu v-if="menu.state.value" v-bind="menu.state.value" label="Evolution" @close="menu.close" />
   </section>
 </template>

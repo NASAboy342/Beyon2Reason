@@ -10,10 +10,13 @@ import { useContextMenu } from '@/components/context-menu/useContextMenu'
 import type { EvolutionSave } from '@/services/evoApi'
 import { defaultSaveName, formatBytes, formatDuration, formatSavedAt } from '@/helpers/evolutionStats'
 
-defineProps<{ saves: EvolutionSave[]; busy: boolean; notice: string | null }>()
+defineProps<{ saves: EvolutionSave[]; busy: boolean; notice: string | null; /** Inside a dialog: no card of its own and no heading (the dialog has them). */ flat?: boolean }>()
 const emit = defineEmits<{ save: [name: string]; load: [save: EvolutionSave]; delete: [save: EvolutionSave] }>()
 
 const menu = useContextMenu()
+const section = ref<HTMLElement | null>(null)
+/** Inside the saves dialog the menu must live in the dialog: everything outside a modal dialog is inert. */
+const menuHost = () => (section.value?.closest('dialog') as HTMLElement | null) ?? 'body'
 const name = ref('')
 /** The save whose delete button was pressed once: the next press confirms. */
 const confirming = ref<string | null>(null)
@@ -40,8 +43,8 @@ function rowMenu(event: MouseEvent, save: EvolutionSave) {
 </script>
 
 <template>
-  <section class="flex flex-col gap-2 rounded-card border border-border bg-surface p-3 shadow-card" data-testid="evolution-saves">
-    <h2 class="m-0 flex items-center gap-2 text-[13px] font-semibold">
+  <section ref="section" class="flex flex-col gap-2" :class="flat ? '' : 'rounded-card border border-border bg-surface p-3 shadow-card'" data-testid="evolution-saves">
+    <h2 v-if="!flat" class="m-0 flex items-center gap-2 text-[13px] font-semibold">
       <AppIcon name="save" :size="14" class="text-accent" />
       Saved worlds
     </h2>
@@ -118,6 +121,6 @@ function rowMenu(event: MouseEvent, save: EvolutionSave) {
       </li>
     </ul>
 
-    <ContextMenu v-if="menu.state.value" v-bind="menu.state.value" label="Save" @close="menu.close" />
+    <ContextMenu v-if="menu.state.value" v-bind="menu.state.value" :to="menuHost()" label="Save" @close="menu.close" />
   </section>
 </template>

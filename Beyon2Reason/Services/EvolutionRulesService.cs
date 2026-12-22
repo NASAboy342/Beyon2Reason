@@ -55,6 +55,7 @@ public class EvolutionRulesService : IEvolutionRulesService
         Require(rules.RadarSectorCount is >= 3 and <= 16, "radarSectorCount must be 3 to 16 (a radar has that many × 4 inputs).");
         Require(rules.ThinkIntervalTicks >= 1, "thinkIntervalTicks must be at least 1.");
         Require(rules.MaximumPhotonCount >= 0 && rules.PhotonSpeed > 0, "Photons need a speed above 0 and a count of 0 or more.");
+        Require(rules.DecayPhotonsMinimum >= 0 && rules.DecayPhotonsMaximum >= rules.DecayPhotonsMinimum, "decayPhotonsMinimum must be 0 or more and decayPhotonsMaximum at least as big.");
         Require(rules.CoreEnergyCapacity > 0 && rules.EnergyStorageCapacity > 0, "Energy capacities must be above 0.");
         Require(rules.MaximumDotsPerGenome >= 1, "maximumDotsPerGenome must be at least 1.");
         Require(rules.SameKindDistance > 0, "sameKindDistance must be above 0.");

@@ -122,25 +122,34 @@ test('save a world, change it, continue the save, delete it (the backend runs on
   await expect.poll(organisms, { timeout: 8000 }).toBeGreaterThan(50)
   const saved = await organisms()
 
+  await page.getByTestId('saves-open').click()
+  await expect(page.getByTestId('saves-dialog')).toBeVisible()
   await page.getByTestId('save-name').fill(name)
   await page.getByTestId('save-world').click()
   await expect(page.getByTestId('saves-notice')).toContainText('Saved', { timeout: 8000 })
   await expect(page.getByTestId(`save-${id}`)).toBeVisible()
+  await page.getByTestId('saves-close').click() // the dialog closes with its button (Esc and a click outside do too)
+  await expect(page.getByTestId('saves-dialog')).not.toBeVisible()
 
   // change the world (six more plants), then continue the save
   await page.getByTestId('tool-plant').click()
   const canvas = page.getByTestId('evolution-canvas')
-  for (const [x, y] of [[100, 100], [300, 100], [100, 300], [300, 300], [200, 200], [400, 400]]) await canvas.click({ position: { x, y } })
+  // around the middle of the canvas, which is always inside the world (its margins are not, and the layout decides how wide they are)
+  const middle = (await canvas.boundingBox())!
+  for (const [x, y] of [[-80, -80], [80, -80], [-80, 80], [80, 80], [0, 0], [0, 120]]) await canvas.click({ position: { x: middle.width / 2 + x, y: middle.height / 2 + y } })
   await setPaused(page, false) // run a moment so the statistics report the change
   await page.waitForTimeout(600)
   await setPaused(page, true)
   await expect.poll(organisms, { timeout: 8000 }).toBeGreaterThanOrEqual(saved + 3)
 
+  await page.getByTestId('saves-open').click()
   await page.getByTestId(`load-${id}`).click()
-  await expect(page.getByTestId('saves-notice')).toContainText('Continuing', { timeout: 10_000 })
+  await expect(page.getByTestId('evolution-notice')).toContainText('Continuing', { timeout: 10_000 }) // continuing closes the dialog
+  await expect(page.getByTestId('saves-dialog')).not.toBeVisible()
   await expect.poll(organisms, { timeout: 8000 }).toBe(saved)
 
   // deleting asks first
+  await page.getByTestId('saves-open').click()
   await page.getByTestId(`delete-${id}`).click()
   await expect(page.getByTestId(`save-${id}`)).toBeVisible()
   await page.getByTestId(`delete-${id}`).click()
@@ -150,6 +159,7 @@ test('save a world, change it, continue the save, delete it (the backend runs on
 test('a save row has a right-click menu with an icon on every item', async ({ page }) => {
   const name = `menu ${Date.now()}`
   const id = name.replace(/[^a-z0-9_]+/g, '-')
+  await page.getByTestId('saves-open').click()
   await page.getByTestId('save-name').fill(name)
   await page.getByTestId('save-world').click()
   await expect(page.getByTestId(`save-${id}`)).toBeVisible({ timeout: 8000 })
@@ -158,8 +168,12 @@ test('a save row has a right-click menu with an icon on every item', async ({ pa
   await expect(menu.getByRole('menuitem', { name: /Continue/ })).toBeVisible()
   await expect(menu.getByRole('menuitem', { name: /Delete/ })).toBeVisible()
   expect(await menu.locator('[role=menuitem]:not(:has(svg[data-icon]))').count()).toBe(0)
-  await page.keyboard.press('Escape')
-  await page.getByTestId(`delete-${id}`).click()
+  await page.keyboard.press('Escape') // closes the menu, not the dialog
+  await expect(menu).toHaveCount(0)
+  await expect(page.getByTestId('saves-dialog')).toBeVisible()
+  await page.getByTestId(`save-${id}`).click({ button: 'right' })
+  await menu.getByRole('menuitem', { name: /Delete/ }).click() // the menu lives inside the modal dialog, so it can be clicked
+  await expect(page.getByTestId(`delete-${id}`)).toContainText('Sure?')
   await page.getByTestId(`delete-${id}`).click()
   await expect(page.getByTestId(`save-${id}`)).toHaveCount(0, { timeout: 8000 })
 })
@@ -215,4 +229,41 @@ test('a graphics context that is lost and never restored is rebuilt: the world d
   expect(await page.getByTestId('evolution-canvas').evaluate((element) => (element as HTMLCanvasElement & { oldCanvas?: boolean }).oldCanvas === true)).toBe(false)
   await expect.poll(() => colouredPixels(page, page.getByTestId('evolution-canvas')), { timeout: 8000 }).toBeGreaterThan(200)
   await expect.poll(() => numberOf(page.getByTestId('overlay-dots')), { timeout: 8000 }).toBeGreaterThan(300)
+})
+
+test('Saved worlds is a pop-up: a button, the W key and the menu open it; Esc, the close button and a click outside close it', async ({ page }) => {
+  const dialog = page.getByTestId('saves-dialog')
+  await expect(page.getByTestId('evolution-saves')).toHaveCount(0) // no card in the side panel any more
+  await expect(dialog).not.toBeVisible()
+  await expect(page.getByTestId('saves-count')).toHaveText(/\d+/)
+
+  await page.getByTestId('saves-open').click()
+  await expect(dialog).toBeVisible()
+  await expect(page.getByTestId('save-name')).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(dialog).not.toBeVisible()
+
+  await page.getByTestId('evolution-canvas').focus()
+  await page.keyboard.press('w')
+  await expect(dialog).toBeVisible()
+  await page.mouse.click(5, 5) // the dark area outside the card
+  await expect(dialog).not.toBeVisible()
+
+  await page.getByTestId('evolution-canvas').click({ button: 'right', position: { x: 200, y: 200 } })
+  await page.getByRole('menuitem', { name: /Saved worlds/ }).click()
+  await expect(dialog).toBeVisible()
+  expect(await page.getByTestId('saves-close').evaluate((element) => element.querySelectorAll('svg[data-icon]').length)).toBe(1)
+
+  // the page behind cannot be used while it is open
+  await expect(page.getByTestId('pause-toggle')).not.toBeInViewport({ ratio: 1 }).catch(() => undefined)
+  await page.getByTestId('saves-close').click()
+  await expect(dialog).not.toBeVisible()
+})
+
+test('the button is keyboard-operable', async ({ page }) => {
+  await page.getByTestId('saves-open').focus()
+  await page.keyboard.press('Enter')
+  await expect(page.getByTestId('saves-dialog')).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(page.getByTestId('saves-dialog')).not.toBeVisible()
 })

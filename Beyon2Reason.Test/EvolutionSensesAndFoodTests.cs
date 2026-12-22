@@ -317,3 +317,104 @@ public class EvolutionSensesAndFoodTests
         Assert.That(grazer.Energy + 12 * 0.09f, Is.GreaterThan(energyBefore), "and got energy for it");
     }
 }
+
+public class EvolutionDecayPhotonTests
+{
+    static EvolutionWorld WorldWithOneFadingPiece(EvolutionRules rules)
+    {
+        var world = EvolutionTestWorld.CreateEmpty(rules);
+        world.DropFood(450, 450, 1);
+        world.Dots.Single().DecaySecondsLeft = 0.01f;
+        return world;
+    }
+
+    [Test]
+    public void ADotThatFadesAwayGivesOffOneToThreePhotons()
+    {
+        var counts = new HashSet<int>();
+        for (int seed = 1; seed <= 60; seed++)
+        {
+            var world = EvolutionTestWorld.CreateEmpty(EvolutionTestWorld.QuietRules(), seed);
+            world.DropFood(450, 450, 1);
+            world.Dots.Single().DecaySecondsLeft = 0.01f;
+            EvolutionTestWorld.Advance(world, 1);
+            Assert.That(world.DotCount, Is.EqualTo(0));
+            counts.Add(world.PhotonCount);
+        }
+        Assert.That(counts, Is.EquivalentTo(new[] { 1, 2, 3 }));
+    }
+
+    [Test]
+    public void ThePhotonsStartWhereTheDotWasAndFlyOut()
+    {
+        var world = WorldWithOneFadingPiece(EvolutionTestWorld.QuietRules());
+        float startX = world.Dots.Single().PositionX;
+        float startY = world.Dots.Single().PositionY;
+        EvolutionTestWorld.Advance(world, 1);
+        Assert.That(world.PhotonCount, Is.InRange(1, 3));
+        for (int photonIndex = 0; photonIndex < world.PhotonCount; photonIndex++)
+            Assert.That(Math.Sqrt(Math.Pow(world.PhotonPositionsX[photonIndex] - startX, 2) + Math.Pow(world.PhotonPositionsY[photonIndex] - startY, 2)), Is.LessThan(1.5)); // one tick of flight at most
+    }
+
+    [Test]
+    public void TheRuleSetsTheRange()
+    {
+        var rules = EvolutionTestWorld.QuietRules();
+        rules.DecayPhotonsMinimum = 5;
+        rules.DecayPhotonsMaximum = 5;
+        var world = WorldWithOneFadingPiece(rules);
+        EvolutionTestWorld.Advance(world, 1);
+        Assert.That(world.PhotonCount, Is.EqualTo(5));
+
+        rules = EvolutionTestWorld.QuietRules();
+        rules.DecayPhotonsMinimum = 0;
+        rules.DecayPhotonsMaximum = 0;
+        world = WorldWithOneFadingPiece(rules);
+        EvolutionTestWorld.Advance(world, 1);
+        Assert.That(world.PhotonCount, Is.EqualTo(0));
+    }
+
+    [Test]
+    public void AtThePhotonLimitNothingIsAdded()
+    {
+        var rules = EvolutionTestWorld.QuietRules();
+        rules.MaximumPhotonCount = 0;
+        var world = WorldWithOneFadingPiece(rules);
+        EvolutionTestWorld.Advance(world, 1);
+        Assert.That(world.PhotonCount, Is.EqualTo(0));
+    }
+
+    [Test]
+    public void FoodThatIsEatenGivesOffNoLight()
+    {
+        var world = EvolutionTestWorld.CreateEmpty(EvolutionTestWorld.QuietRules());
+        world.DropFood(450, 450, 1);
+        world.Dots.Single().DecaySecondsLeft = 1000; // does not fade by itself
+        world.Smite(450, 450, 20); // destroyed by something else
+        EvolutionTestWorld.Advance(world, 2);
+        Assert.That(world.DotCount, Is.EqualTo(0));
+        Assert.That(world.PhotonCount, Is.EqualTo(0));
+    }
+
+    [Test]
+    public void BackwardsRangesAreRefusedWhenTheRulesLoad()
+    {
+        var rules = new EvolutionRules { DecayPhotonsMinimum = 4, DecayPhotonsMaximum = 2 };
+        Assert.That(EvolutionRulesService.FindProblems(rules), Has.Some.Contain("decayPhotons"));
+        Assert.That(EvolutionRulesService.FindProblems(new EvolutionRules()), Is.Empty);
+    }
+
+    [Test]
+    public void TheWorldStaysDeterministicPerSeed()
+    {
+        string RunHash(int seed)
+        {
+            var world = new EvolutionWorld(new EvolutionRules(), seed);
+            EvolutionTestWorld.Advance(world, 600);
+            return world.StateHash().ToString();
+        }
+        string first = RunHash(3);
+        string second = RunHash(3);
+        Assert.That(second, Is.EqualTo(first));
+    }
+}

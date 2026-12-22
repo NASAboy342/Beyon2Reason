@@ -64,6 +64,7 @@ const emit = defineEmits<{
   toggleFollow: []
   cycleEffects: []
   toggleMinimap: []
+  openSaves: []
   /** The graphics context came back (or was rebuilt) after a loss: the caller can drop the "lost" message. */
   recovered: []
   error: [message: string]
@@ -858,6 +859,7 @@ function onKeydown(event: KeyboardEvent) {
   else if (key === 't' || key === 'T') emit('toggleFollow')
   else if (key === 'q' || key === 'Q') emit('cycleEffects')
   else if (key === 'm' || key === 'M') emit('toggleMinimap')
+  else if (key === 'w' || key === 'W') emit('openSaves')
   else if (key === 'ArrowLeft') camera = pan(camera, 60, 0)
   else if (key === 'ArrowRight') camera = pan(camera, -60, 0)
   else if (key === 'ArrowUp') camera = pan(camera, 0, 60)
@@ -991,7 +993,7 @@ const getMinimapView = () => ({ camera, width: viewW, height: viewH })
       data-testid="evolution-canvas"
       tabindex="0"
       role="application"
-      aria-label="Evolution world. Space pauses, Enter uses the chosen tool at the centre, R resets, 0 fits the view, B shows or hides the dot grid, T follows the inspected organism, Q changes the effects level, M shows or hides the map, arrows pan, plus and minus zoom, letters pick a tool, drag to pan, scroll to zoom, Shift and drag paints with Food or Disaster."
+      aria-label="Evolution world. Space pauses, Enter uses the chosen tool at the centre, R resets, 0 fits the view, B shows or hides the dot grid, T follows the inspected organism, Q changes the effects level, M shows or hides the map, W opens the saved worlds, arrows pan, plus and minus zoom, letters pick a tool, drag to pan, scroll to zoom, Shift and drag paints with Food or Disaster."
       :data-drawn-dots="drawnDots"
       :data-zoom="zoomReadout.toFixed(3)"
       :data-tool="tool"

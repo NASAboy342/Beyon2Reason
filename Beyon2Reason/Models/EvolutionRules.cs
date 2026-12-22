@@ -87,6 +87,9 @@ public class EvolutionRules
     public float RegrowIntervalSeconds { get; set; } = 0.4f;
     public float CorpseDecaySeconds { get; set; } = 40;
     public float CorpseNutritionFraction { get; set; } = 0.6f;
+    /// <summary>A loose dot that fades away by itself (not one that was eaten) gives off this many photons, between the two numbers: its energy goes back into the light.</summary>
+    public int DecayPhotonsMinimum { get; set; } = 1;
+    public int DecayPhotonsMaximum { get; set; } = 3;
     public int MaximumOrganismCount { get; set; } = 450;
     public int MaximumDotCount { get; set; } = 16000;
     public int StartingPlantCount { get; set; } = 70;

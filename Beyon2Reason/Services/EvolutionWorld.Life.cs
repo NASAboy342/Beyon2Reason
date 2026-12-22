@@ -363,7 +363,7 @@ public partial class EvolutionWorld
         return false;
     }
 
-    /// <summary>Loose dots (fat, what is left of the dead) fade away after a while.</summary>
+    /// <summary>Loose dots (fat, what is left of the dead) fade away after a while, and as they go they give off a few photons (see <see cref="EvolutionRules.DecayPhotonsMinimum"/>).</summary>
     void DecayLooseDots(float deltaSeconds)
     {
         foreach (EvolutionDot dot in dots)
@@ -371,8 +371,10 @@ public partial class EvolutionWorld
             if (dot.Organism is not null || dot.IsDestroyed)
                 continue;
             dot.DecaySecondsLeft -= deltaSeconds;
-            if (dot.DecaySecondsLeft <= 0)
-                dot.IsDestroyed = true;
+            if (dot.DecaySecondsLeft > 0)
+                continue;
+            dot.IsDestroyed = true;
+            ReleasePhotonsFromDecay(dot);
         }
     }
 

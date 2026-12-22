@@ -71,6 +71,22 @@ public partial class EvolutionWorld
         RemoveAbsorbedPhotons();
     }
 
+    /// <summary>A dot that decays away turns back into light: a random number of photons (between the two rules) leave it in random directions, up to the photon limit.</summary>
+    void ReleasePhotonsFromDecay(EvolutionDot dot)
+    {
+        int count = random.Next(rules.DecayPhotonsMinimum, rules.DecayPhotonsMaximum + 1);
+        for (int emitted = 0; emitted < count && photonCount < rules.MaximumPhotonCount; emitted++)
+        {
+            double direction = random.NextDouble() * 2 * Math.PI;
+            photonPositionX[photonCount] = dot.PositionX;
+            photonPositionY[photonCount] = dot.PositionY;
+            photonVelocityX[photonCount] = (float)Math.Cos(direction) * rules.PhotonSpeed;
+            photonVelocityY[photonCount] = (float)Math.Sin(direction) * rules.PhotonSpeed;
+            photonIsAbsorbed[photonCount] = false;
+            photonCount++;
+        }
+    }
+
     /// <summary>Photons go through everything except leaves: a leaf takes every photon that touches it and turns it into energy.</summary>
     void AbsorbPhotonsIntoLeaves()
     {
