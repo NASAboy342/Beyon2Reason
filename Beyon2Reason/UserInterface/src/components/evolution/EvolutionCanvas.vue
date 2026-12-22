@@ -172,7 +172,9 @@ let followCenter: { x: number; y: number } | null = null
 let followFrame: EvolutionFrame | null = null
 let toastCounter = 0
 
-const seconds = (now: number) => (now - startedAt) / 1000
+/** How fast the animations run next to real time: sweeps, pulses, flashes, pop-ins and particles all use this one clock, so they stay in step. */
+const ANIMATION_SPEED = 0.6
+const seconds = (now: number) => ((now - startedAt) / 1000) * ANIMATION_SPEED
 
 function readColors() {
   const css = getComputedStyle(document.documentElement)
@@ -590,7 +592,7 @@ function draw(now: number) {
   }
   const jolt = moveCamera(dt)
   pool.setLimit(settings.particleLimit)
-  pool.step(dt)
+  pool.step(dt * ANIMATION_SPEED)
 
   gl.viewport(0, 0, canvas.value!.width, canvas.value!.height)
   gl.disable(gl.BLEND)
