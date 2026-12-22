@@ -61,7 +61,10 @@ void main() {
   vSelected = selected;
   vHover = hover;
   vFlash = flash;
-  vPhase = fract(sin(dot(aPos, vec2(12.9898, 78.233))) * 43758.5453);
+  // The phase of every cycle (sweep, chomp, beat, flicker) must NOT come from the position: a moving dot would change its phase every
+  // frame and the animation would race. It comes from the organism (stable); loose food has none, and drifts so slowly that its place will do.
+  bool looseDot = ((aMeta >> 8) & 1u) == 1u;
+  vPhase = looseDot ? fract(sin(dot(floor(aPos * 0.5), vec2(12.9898, 78.233))) * 43758.5453) : fract(sin(float(aOrganism % 1013u) * 12.9898) * 43758.5453);
   vAngle = aAngle;
 }`
 
