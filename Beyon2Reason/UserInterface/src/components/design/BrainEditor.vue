@@ -480,7 +480,7 @@ function onKeys(event: KeyboardEvent) {
       <aside class="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-card border border-border bg-surface px-3 py-2 shadow-card" data-testid="wire-panel">
         <h2 class="m-0 flex items-center gap-2 text-[13px] font-semibold"><AppIcon name="sliders" :size="14" class="text-accent" /> Wire</h2>
         <template v-if="wire">
-          <p class="m-0 min-w-0 flex-1 text-[11.5px] leading-snug text-text-secondary" data-testid="wire-ends"><b>{{ wireFrom }}</b> → <b>{{ wireTo }}</b></p>
+          <p class="m-0 w-full text-[11.5px] leading-snug text-text-secondary" data-testid="wire-ends"><b>{{ wireFrom }}</b> → <b>{{ wireTo }}</b></p>
           <label class="relative">
             <span class="sr-only">Weight of the selected wire</span>
             <AppIcon name="sliders" :size="13" class="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-muted" />
@@ -490,7 +490,7 @@ function onKeys(event: KeyboardEvent) {
               step="0.1"
               :min="-limit"
               :max="limit"
-              :value="wire.weight"
+              :value="Math.round(wire.weight * 100) / 100"
               class="h-[32px] w-[96px] rounded-lg border border-control-border bg-surface pl-8 pr-1 text-[13px] outline-none focus-visible:ring-2 focus-visible:ring-accent"
               @input="onWeightInput"
             />

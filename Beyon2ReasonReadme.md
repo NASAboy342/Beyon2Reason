@@ -59,6 +59,12 @@ Desktop app, Photino. Packaging = `scripts/package-macos.sh` (.app + .dmg, ad-ho
 
 **Known limitations**: builds are not code-signed or notarised: macOS shows "unidentified developer" (right-click → Open), Windows SmartScreen shows "More info → Run anyway". Apple Silicon only for macOS (`osx-arm64`); an Intel build needs `osx-x64` added to the workflow. The Windows installer can only be built on Windows (CI); it was not run locally.
 
+## Landing page
+`Landing/index.html` is one static file (no build step, works from `file://` and any static host) with `Landing/screenshots/` (six screens, light + dark, 1280x800) and `Landing/icon.png`. It uses the app's design tokens (light/dark follow the visitor's system or the toggle) and only claims what is built. The download buttons start on the releases page and the page's script upgrades them to the real files of the latest release (`CONFIG.repo` and the asset name patterns at the bottom of the file: `.dmg`, `-setup.exe`).
+- **Preview**: `open Landing/index.html`. Verify with `node <Foundation>/.claude/skills/create-landing-page/templates/check-landing.mjs Landing/index.html <scratch folder> Beyon2Reason/UserInterface/node_modules/playwright/index.mjs`.
+- **Re-shoot the screenshots** (after a noticeable UI change): start the backend on an **empty throwaway data folder** (`BEYON2REASON_DATA_DIR=$(mktemp -d) dotnet run` in `Beyon2Reason/`) and Vite, then `cd Beyon2Reason/UserInterface && LANDING=1 npx playwright test e2e/landing-screenshots.spec.ts --project=chromium`. The spec seeds invented creatures and saved worlds through the API and refuses to run on a data folder that is not empty. LOOK at every image afterwards.
+- **Not published**: hosting it (for example GitHub Pages from the `Landing/` folder) is the owner's step.
+
 ## Versioning
 Single source of truth: `<Version>` in `Beyon2Reason/Beyon2Reason.csproj`.
 

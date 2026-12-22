@@ -39,7 +39,7 @@ function fit() {
   const maximumX = Math.max(...placed.map((dot) => dot.x + dot.radius))
   const minimumY = Math.min(...placed.map((dot) => dot.y - dot.radius))
   const maximumY = Math.max(...placed.map((dot) => dot.y + dot.radius))
-  const scale = Math.min(48, Math.max(8, Math.min((size.value.width - 220) / (maximumX - minimumX), (size.value.height - 220) / (maximumY - minimumY))))
+  const scale = Math.min(48, Math.max(8, Math.min((size.value.width - 160) / (maximumX - minimumX), (size.value.height - 160) / (maximumY - minimumY))))
   view.value = { scale, x: size.value.width / 2 - ((minimumX + maximumX) / 2) * scale, y: size.value.height / 2 - ((minimumY + maximumY) / 2) * scale }
 }
 
