@@ -72,6 +72,13 @@ var window = new PhotinoWindow()
     .SetResizable(true)
     .SetMaximized(true);
 
+// Window/taskbar icon (Windows + Linux; macOS takes its Dock icon from AppIcon/app.icns once the app is a .app bundle).
+// Resolved against the executable's own folder, and only set when the file exists: SetIconFile throws for a missing file,
+// and a missing icon must never stop the app from opening.
+string iconFilePath = Path.Combine(AppContext.BaseDirectory, "AppIcon", "app.ico");
+if (File.Exists(iconFilePath))
+    window.SetIconFile(iconFilePath);
+
 _ = webApplication.RunAsync(); // runs in the background while the window blocks this thread
 window.Load(applicationUrl);
 window.WaitForClose();

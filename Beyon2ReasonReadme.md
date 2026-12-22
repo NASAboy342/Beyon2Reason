@@ -43,15 +43,25 @@ Use the `stop-test` skill. Ports: 5173, 8000 (or the one in `<temp>/beyon2reason
 ```
 cd Beyon2Reason/UserInterface && npm run build        # dist/
 ```
-Packaging (copy `dist/` into `Beyon2Reason/Resources/wwwroot` and `Beyon2Reason/wwwroot`, `dotnet publish -c Release`) is added by `setup-deploy`.
+Packaging (copying `dist/` into `Beyon2Reason/wwwroot`, `dotnet publish`, the .app/.dmg and the Windows installer) is done by `scripts/` — see Deploy.
 
 ## Deploy
 <!-- deploy reads this section. Filled in by setup-deploy. -->
-TBD — run `setup-deploy`.
+Desktop app, Photino. Packaging = `scripts/package-macos.sh` (.app + .dmg, ad-hoc signed) and `scripts/package-windows.ps1` + `scripts/windows-installer.iss` (Inno Setup installer); CI = `.github/workflows/release.yml`. Output goes to `Deployed/` (git-ignored). Bundle id `net.ppiinn.beyon2reason`. The GitHub-facing README is `README.md` (images in `.github/assets/`), the licence is `LICENSE` (MIT).
+
+1. **Preflight**: `git status` clean; `dotnet test` and `cd Beyon2Reason/UserInterface && npm run test:unit` pass; `npm run build` passes (type-check + Vite).
+2. **Version**: the single source is `<Version>` in `Beyon2Reason/Beyon2Reason.csproj` (the scripts and the app read it). Confirm the bump with the user (patch = fix, minor = feature), edit it, commit `Bump version to X.Y.Z`.
+3. **Local package check (macOS, optional but recommended)**: `scripts/package-macos.sh osx-arm64`, then launch the built app on throwaway data and look at it: `BEYON2REASON_DATA_DIR=$(mktemp -d) Deployed/MacOs/Beyon2Reason.app/Contents/MacOS/Beyon2Reason`; find its port with `lsof -nP -a -p <pid> -iTCP -sTCP:LISTEN` (it serves on 8000 when free); check `/index.html`, `/api/health`, `/api/app/version` (must show the new version), save a world (`POST /api/evo/saves`), and that `Contents/MacOS` holds `AppIcon/`, `GameData/` and `wwwroot/` next to the executable. Stop it by its exact PID.
+4. **Tag** (the user does this): `git tag vX.Y.Z && git push origin main vX.Y.Z`. Never tag or push on their behalf.
+5. **CI**: pushing the tag runs *Release*: macOS and Windows build in parallel, then a `release` job creates the GitHub Release with generated notes and attaches `Beyon2Reason-X.Y.Z-osx-arm64.dmg` and `Beyon2Reason-X.Y.Z-win-x64-setup.exe`. Watch it with `gh run watch` (needs the user's say-so for `gh`). To test the build without releasing: *Actions → Release → Run workflow* (or `gh workflow run release.yml`); only a real tag push publishes.
+6. **Verify**: the release page lists both files, the notes are sensible, the `README.md` badge shows the new version, and the Windows installer's file name has the same version.
+7. **If the version in the README Download table names changed**, keep `README.md` in step (it uses `X.Y.Z` as a placeholder, so normally nothing to do).
+
+**Known limitations**: builds are not code-signed or notarised: macOS shows "unidentified developer" (right-click → Open), Windows SmartScreen shows "More info → Run anyway". Apple Silicon only for macOS (`osx-arm64`); an Intel build needs `osx-x64` added to the workflow. The Windows installer can only be built on Windows (CI); it was not run locally.
 
 ## Versioning
 Single source of truth: `<Version>` in `Beyon2Reason/Beyon2Reason.csproj`.
 
 ## Notes
 - `npm install` fails with npm 11.5 (`Cannot read properties of null (reading 'edgesOut')`) on the freshly scaffolded dependency set; `legacy-peer-deps=true` in `UserInterface/.npmrc` is the workaround.
-- No app icon yet (`Beyon2Reason/AppIcon/` is empty): add `app.ico` (Windows) and `app.icns` (macOS), then set `<ApplicationIcon>` and `SetIconFile`.
+- The app icon is `Beyon2Reason/AppIcon/` (`icon.svg` is the source; `app.icns` and `app.ico` were generated from it: render the SVG in a browser to a 1024 px PNG, `iconutil` for the icns, ImageMagick for the ico). `<ApplicationIcon>` and `SetIconFile` use it; the window icon is only set when the file exists.

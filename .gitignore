@@ -4,6 +4,10 @@ obj/
 *.user
 Deployed/
 
+# Built UI copied in by the packaging scripts (never committed by hand)
+Beyon2Reason/wwwroot/*
+!Beyon2Reason/wwwroot/.gitkeep
+
 # Node
 node_modules/
 dist/
