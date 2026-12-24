@@ -21,7 +21,7 @@ const items: SidebarItem[] = [
     :style="{ gridTemplateColumns: `${sidebarColumn(sidebar.collapsed.value)} minmax(0, 1fr)` }"
     data-testid="app-shell"
   >
-    <AppSidebar brand="Beyon2Reason" brand-icon="layers" :items="items" :collapsed="sidebar.collapsed.value" @toggle="sidebar.toggle" />
+    <AppSidebar brand="Beyon2Reason" brand-icon="layers" brand-image="/app-icon.svg" :items="items" :collapsed="sidebar.collapsed.value" @toggle="sidebar.toggle" />
 
     <div class="min-w-0">
       <header class="flex items-center justify-end gap-2 px-8 pt-6">

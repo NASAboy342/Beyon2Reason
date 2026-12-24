@@ -132,4 +132,10 @@ test('landing page screenshots', async ({ browser, request }) => {
 
   await shoot('light')
   await shoot('dark')
+
+  // the GitHub README uses the same shots (dark), so the two pages can never show different versions of the app
+  const readmeAssets = path.resolve(OUT, '../../.github/assets')
+  if (fs.existsSync(readmeAssets)) {
+    for (const name of ['world', 'design', 'brain']) fs.copyFileSync(path.join(OUT, `${name}-dark.png`), path.join(readmeAssets, `screenshot-${name}.png`))
+  }
 })

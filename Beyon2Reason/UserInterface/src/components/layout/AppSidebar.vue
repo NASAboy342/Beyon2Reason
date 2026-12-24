@@ -22,7 +22,8 @@ export interface SidebarItem {
   testId: string
 }
 
-const props = defineProps<{ brand: string; brandIcon: IconName; items: SidebarItem[]; collapsed: boolean }>()
+/** `brandImage`: the app's real logo (the same file as the OS icon, e.g. `/app-icon.svg` from `public/`). Without it the brand shows the `brandIcon` glyph on a tile. */
+const props = defineProps<{ brand: string; brandIcon: IconName; brandImage?: string; items: SidebarItem[]; collapsed: boolean }>()
 const emit = defineEmits<{ toggle: [] }>()
 
 const menu = useContextMenu()
@@ -42,7 +43,8 @@ function openMenu(event: MouseEvent) {
     @contextmenu="openMenu"
   >
     <div class="flex items-center gap-2.5 pb-7 text-[15px] font-bold tracking-tight" :class="collapsed ? 'justify-center' : 'px-2.5'">
-      <span class="grid h-[30px] w-[30px] shrink-0 place-items-center rounded-[9px] bg-text text-bg" :title="collapsed ? brand : undefined">
+      <img v-if="brandImage" :src="brandImage" alt="" width="30" height="30" class="h-[30px] w-[30px] shrink-0 rounded-[9px]" data-testid="sidebar-logo" :title="collapsed ? brand : undefined" />
+      <span v-else class="grid h-[30px] w-[30px] shrink-0 place-items-center rounded-[9px] bg-text text-bg" :title="collapsed ? brand : undefined">
         <AppIcon :name="brandIcon" :size="16" />
       </span>
       <span v-if="!collapsed" class="min-w-0 truncate" data-testid="sidebar-brand">{{ brand }}</span>

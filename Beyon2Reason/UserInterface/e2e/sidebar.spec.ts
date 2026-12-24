@@ -1,6 +1,21 @@
 import { expect, test } from '@playwright/test'
 
 test.describe('collapsible sidebar (factory standard)', () => {
+  test('the brand is the real app logo (the same file as the OS icon), expanded and collapsed', async ({ page }) => {
+    await page.goto('/#/')
+    const logo = page.getByTestId('sidebar-logo')
+    await expect(logo).toBeVisible()
+    expect(await logo.getAttribute('src')).toBe('/app-icon.svg')
+    expect(await logo.evaluate((image: HTMLImageElement) => image.complete && image.naturalWidth > 0)).toBe(true)
+    // it is the very file the packaging derives app.ico / app.icns from
+    const served = await (await page.request.get('/app-icon.svg')).text()
+    const master = (await import('node:fs')).readFileSync(new URL('../../AppIcon/icon.svg', import.meta.url), 'utf8')
+    expect(served).toBe(master)
+    await page.getByTestId('sidebar-toggle').click()
+    await expect(logo).toBeVisible()
+    await page.getByTestId('sidebar-toggle').click()
+  })
+
   test('collapses to an accessible icon rail, remembers it, and the shortcut and menu do the same', async ({ page }) => {
     await page.goto('/#/')
     await page.evaluate(() => localStorage.removeItem('beyon2reason-sidebar-collapsed'))
