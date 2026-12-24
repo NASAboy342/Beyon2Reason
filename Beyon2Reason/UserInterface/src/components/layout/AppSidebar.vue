@@ -12,7 +12,7 @@ import { RouterLink } from 'vue-router'
 import AppIcon from '@/components/icons/AppIcon.vue'
 import type { IconName } from '@/components/icons/icons'
 import ContextMenu from '@/components/context-menu/ContextMenu.vue'
-import { shortcut } from '@/components/context-menu/contextMenu'
+import { shortcut, type MenuItem } from '@/components/context-menu/contextMenu'
 import { useContextMenu } from '@/components/context-menu/useContextMenu'
 
 export interface SidebarItem {
@@ -23,14 +23,16 @@ export interface SidebarItem {
 }
 
 /** `brandImage`: the app's real logo (the same file as the OS icon, e.g. `/app-icon.svg` from `public/`). Without it the brand shows the `brandIcon` glyph on a tile. */
-const props = defineProps<{ brand: string; brandIcon: IconName; brandImage?: string; items: SidebarItem[]; collapsed: boolean }>()
+/** `menuItems`: extra items for the sidebar's right-click menu (rule 8: whatever the `footer` slot offers as a button is also an item here). */
+const props = defineProps<{ brand: string; brandIcon: IconName; brandImage?: string; items: SidebarItem[]; collapsed: boolean; menuItems?: MenuItem[] }>()
 const emit = defineEmits<{ toggle: [] }>()
 
 const menu = useContextMenu()
 const toggleLabel = computed(() => (props.collapsed ? 'Expand sidebar' : 'Collapse sidebar'))
 
 function openMenu(event: MouseEvent) {
-  menu.open(event, [{ id: 'toggle-sidebar', label: toggleLabel.value, icon: 'panelLeft', shortcut: shortcut('B'), run: () => emit('toggle') }])
+  const extra = (props.menuItems ?? []).map((item, position) => (position === 0 ? { ...item, separatorBefore: true } : item))
+  menu.open(event, [{ id: 'toggle-sidebar', label: toggleLabel.value, icon: 'panelLeft', shortcut: shortcut('B'), run: () => emit('toggle') }, ...extra])
 }
 </script>
 
@@ -67,10 +69,13 @@ function openMenu(event: MouseEvent) {
       </RouterLink>
     </nav>
 
+    <!-- Below the nav, above the collapse button: the app's own footer controls (a version button, say). It receives `collapsed`. -->
+    <div class="mt-auto flex flex-col gap-0.5">
+      <slot name="footer" :collapsed="collapsed" />
     <button
       type="button"
       data-testid="sidebar-toggle"
-      class="mt-auto flex items-center rounded-lg py-2 text-[13px] text-muted hover:bg-surface-hover hover:text-text"
+      class="flex items-center rounded-lg py-2 text-[13px] text-muted hover:bg-surface-hover hover:text-text"
       :class="collapsed ? 'justify-center px-0' : 'gap-2.5 px-2.5'"
       :title="`${toggleLabel} (${shortcut('B')})`"
       :aria-label="toggleLabel"
@@ -80,6 +85,7 @@ function openMenu(event: MouseEvent) {
       <AppIcon name="panelLeft" :size="16" />
       <span v-if="!collapsed">Collapse</span>
     </button>
+    </div>
 
     <ContextMenu v-if="menu.state.value" v-bind="menu.state.value" label="Sidebar" @close="menu.close" />
   </aside>

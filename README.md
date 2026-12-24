@@ -19,7 +19,7 @@
 
 Beyon2Reason is a desktop toy-universe. Organisms are small trees of dots — a core that holds the genome, mouths, energy stores, brains, radar, touch sensors, motion dots, armor, leaves and wood — joined by soft bonds. They eat what they touch, steer by what their radar sees, grow back what they lose, and make mutated copies of themselves. Some changes are big enough to count as a new *kind*, and the population drifts, competes and surprises you. The name is the rule: nothing is scripted beyond the first three seeds (plant, grazer, hunter).
 
-Everything runs on your own computer: the world is simulated by a .NET backend and drawn in real time in the window. No account, no cloud, no network needed.
+Everything runs on your own computer: the world is simulated by a .NET backend and drawn in real time in the window. No account, no cloud, no network needed (the app only contacts GitHub if you press *Check for updates* in its About window).
 
 ## Features
 
@@ -43,6 +43,8 @@ Grab the latest build for your OS from the [**Releases**](https://github.com/NAS
 | Windows (64-bit) | `Beyon2Reason-X.Y.Z-win-x64-setup.exe` |
 
 > **Note:** builds aren't code-signed yet (no Apple Developer Program / Windows code-signing certificate). macOS will show an "unidentified developer" warning on first launch — right-click the app and choose **Open** to bypass it. Windows will show a SmartScreen warning — click **More info → Run anyway**.
+
+**Updates:** the version is shown at the bottom of the sidebar; *About → Check for updates* asks GitHub for the latest release and opens the download in your browser (there is no automatic update, and nothing is checked until you press the button).
 
 Your saved worlds and designed creatures are plain JSON files in `~/Library/Application Support/Beyon2Reason` (Windows: `%APPDATA%\Beyon2Reason`).
 

@@ -15,6 +15,15 @@ var webApplication = PhotinoServer.CreateStaticFileServer(args, out string baseU
 
 var serviceCollection = new ServiceCollection();
 serviceCollection.AddSingleton<IApplicationInformationService, ApplicationInformationService>();
+serviceCollection.AddSingleton<IExternalBrowser, SystemBrowser>();
+serviceCollection.AddSingleton<IAppUpdateService>(provider =>
+{
+    var updateHttpClient = new HttpClient { Timeout = TimeSpan.FromSeconds(10) };
+    updateHttpClient.DefaultRequestHeaders.UserAgent.ParseAdd("Beyon2Reason");
+    updateHttpClient.DefaultRequestHeaders.Accept.ParseAdd("application/vnd.github+json");
+    return new AppUpdateService(updateHttpClient, provider.GetRequiredService<IApplicationInformationService>(), provider.GetRequiredService<IExternalBrowser>(),
+        AppUpdateService.ReadRepositoryFromAssembly(), AppUpdateService.DetectPlatform());
+});
 serviceCollection.AddSingleton<IEvolutionRulesService>(_ => EvolutionRulesService.LoadFromFile(GameDataPaths.EvolutionRulesFilePath()));
 // BEYON2REASON_THREADS: how many threads the evolution tick may use (1 = none, unset or 0 = every core); handy to compare under a debugger.
 int evolutionThreads = int.TryParse(Environment.GetEnvironmentVariable("BEYON2REASON_THREADS"), out int requestedThreads) ? requestedThreads : 0;
@@ -60,7 +69,7 @@ applicationUrl = "http://localhost:5173"; // the Vite development server (hot re
 applicationUrl = $"{baseUrl}/index.html?v={DateTimeOffset.UtcNow.ToUnixTimeSeconds()}";
 #endif
 
-webApplication.MapApplicationEndpoints(serviceProvider.GetRequiredService<IApplicationInformationService>());
+webApplication.MapApplicationEndpoints(serviceProvider.GetRequiredService<IApplicationInformationService>(), serviceProvider.GetRequiredService<IAppUpdateService>());
 webApplication.MapEvolutionEndpoints(serviceProvider.GetRequiredService<IEvolutionService>());
 webApplication.MapEvolutionSaveEndpoints(serviceProvider.GetRequiredService<IEvolutionSaveService>());
 webApplication.MapEvolutionCreatureEndpoints(serviceProvider.GetRequiredService<IEvolutionCreatureService>());
