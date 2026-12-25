@@ -53,7 +53,7 @@ test('landing page screenshots', async ({ browser, request }) => {
   }
 
   async function shoot(theme: 'light' | 'dark') {
-    const context = await browser.newContext({ viewport: VIEWPORT, deviceScaleFactor: 1, colorScheme: theme })
+    const context = await browser.newContext({ viewport: VIEWPORT, deviceScaleFactor: 1, colorScheme: theme, locale: 'en-US' })
     await context.addInitScript(([key, value]) => localStorage.setItem(key, value), [THEME_KEY, theme] as const)
     const page = await context.newPage()
     const save = (name: string) => page.screenshot({ path: path.join(OUT, `${name}-${theme}.png`) })
@@ -113,6 +113,21 @@ test('landing page screenshots', async ({ browser, request }) => {
     await expect(page.getByTestId('save-meadow-after-one-minute')).toBeVisible()
     await save('saves')
     await page.keyboard.press('Escape')
+
+    // the creatures you saved, to load one for the Creature tool
+    await page.getByTestId('creatures-open').click()
+    await expect(page.getByTestId('creature-meadow-grazer')).toBeVisible()
+    await save('creatures')
+    await page.keyboard.press('Escape')
+
+    // the world's rules, with a preset applied (the rules are reset at the end so the data folder stays as it was)
+    await page.getByTestId('nav-rules').click()
+    await expect(page.getByTestId('rules-view')).toBeVisible()
+    await page.getByTestId('preset-lush-garden').click()
+    await expect(page.getByTestId('rules-status')).toHaveAttribute('data-status', 'saved', { timeout: 8000 })
+    await page.waitForTimeout(400)
+    await save('rules')
+    await request.post('/api/evo/rules/reset')
 
     // the designer: a saved creature, then its brain
     await page.getByTestId('nav-design').click()

@@ -22,6 +22,9 @@ const valueOf = (rule: RuleInfo) => store.drafts[rule.key] ?? rule.value
 const isChanged = (rule: RuleInfo) => Math.abs(valueOf(rule) - rule.shippedValue) > 1e-9
 const onInput = (rule: RuleInfo, event: Event) => store.setDraft(rule.key, Number((event.target as HTMLInputElement).value))
 
+/** The backend keeps floats (0.42 comes back as 0.4199999): show the number a person would write. */
+const shownValue = (value: number) => Math.round(value * 1e5) / 1e5
+
 function rowMenu(event: MouseEvent, rule: RuleInfo) {
   menu.open(event, [{ id: 'reset-rule', label: `Reset “${rule.label}” to ${formatRuleValue(rule, rule.shippedValue)}`, icon: 'refresh', disabled: !isChanged(rule), run: () => store.resetRule(rule.key) }])
 }
@@ -143,7 +146,7 @@ const STATUS = {
                   :min="rule.minimum"
                   :max="rule.maximum"
                   :step="rule.step"
-                  :value="valueOf(rule)"
+                  :value="shownValue(valueOf(rule))"
                   class="h-[30px] w-[104px] rounded-lg border border-control-border bg-surface pl-6 pr-1 text-[12px] outline-none focus-visible:ring-2 focus-visible:ring-accent"
                   @change="onInput(rule, $event)"
                 />
