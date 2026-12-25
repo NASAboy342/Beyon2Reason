@@ -54,6 +54,18 @@ const chooseTool = (tool: ToolId) => evolution.setTool(tool)
 const selectedCreatureName = computed(() => evolution.creatures.find((creature) => creature.id === evolution.selectedCreatureId)?.name ?? null)
 const toolLabel = (tool: ToolId) => TOOLS.find((t) => t.id === tool)!
 
+/** The right-click shortcut for "Save as design": the default name, and a line above the world that says how it went. */
+async function saveFromMenu(organismId: number) {
+  const name = `Evolved #${organismId}`
+  try {
+    const saved = await evolution.saveOrganismAsDesign(organismId, name)
+    continued.value = `Saved “${saved}” as a design. It is in the Creature tool and the designer.`
+  } catch (caught) {
+    evolution.setError(caught instanceof Error ? caught.message : String(caught))
+  }
+  setTimeout(() => (continued.value = null), 4500)
+}
+
 function onPick(organismId: number | null) {
   evolution.inspect(organismId)
 }
@@ -83,6 +95,7 @@ function openMenu(event: MouseEvent) {
   menu.open(
     event,
     tidy([
+      organismId !== null && { id: 'save-design', label: `Save organism #${organismId} as a design`, icon: 'save', run: () => void saveFromMenu(organismId) },
       organismId !== null && { id: 'inspect', label: `Inspect organism #${organismId}`, icon: 'eye', shortcut: 'V', run: () => evolution.inspect(organismId) },
       { id: 'add-source', label: 'Place entropy source here', icon: 'sun', shortcut: 'E', separatorBefore: organismId !== null, run: at('addSource') },
       { id: 'remove-source', label: 'Remove nearest source', icon: 'x', shortcut: 'X', disabled: !nearSource, run: at('removeSource') },
@@ -105,6 +118,7 @@ function openMenu(event: MouseEvent) {
       { id: 'reset', label: 'New world', icon: 'refresh', shortcut: 'R', run: () => evolution.reset() },
       { id: 'follow', label: evolution.follow ? 'Stop following' : 'Follow the inspected organism', icon: 'target', shortcut: 'T', separatorBefore: true, disabled: !evolution.follow && evolution.selectedOrganismId === null, run: () => evolution.toggleFollow() },
       { id: 'effects', label: `${EFFECTS_LABEL[evolution.effects]}: change`, icon: 'wand', shortcut: 'Q', run: () => evolution.cycleEffects() },
+      { id: 'sound', label: evolution.sound ? 'Turn the sound off' : 'Turn the sound on', icon: evolution.sound ? 'volumeX' : 'volume2', shortcut: 'S', run: () => void evolution.toggleSound() },
       { id: 'minimap', label: evolution.showMinimap ? 'Hide the map' : 'Show the map', icon: 'map', shortcut: 'M', run: () => evolution.toggleMinimap() },
       { id: 'grid', label: evolution.showDotGrid ? 'Hide dot grid' : 'Show dot grid', icon: 'hash', shortcut: 'B', run: () => evolution.toggleDotGrid() },
       { id: 'fit', label: 'Fit view', icon: 'maximize', shortcut: '0', run: fit },
@@ -184,6 +198,18 @@ function openMenu(event: MouseEvent) {
       >
         <AppIcon name="wand" :size="13" />
         {{ EFFECTS_LABEL[evolution.effects] }}
+      </button>
+      <button
+        type="button"
+        data-testid="sound-toggle"
+        :aria-pressed="evolution.sound"
+        class="inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-[12px] font-semibold"
+        :class="evolution.sound ? 'border-accent-border bg-accent-soft text-accent' : 'border-control-border bg-surface text-text-secondary hover:bg-surface-hover'"
+        title="Play the world's sounds: births, deaths, new kinds, disasters (S). Off by default."
+        @click="evolution.toggleSound()"
+      >
+        <AppIcon :name="evolution.sound ? 'volume2' : 'volumeX'" :size="13" />
+        Sound
       </button>
       <button
         type="button"
@@ -333,6 +359,7 @@ function openMenu(event: MouseEvent) {
           :effects="evolution.effects"
           :follow="evolution.follow"
           :show-minimap="evolution.showMinimap"
+          :sound="evolution.sound"
           @toggle-pause="evolution.togglePause()"
           @reset="evolution.reset()"
           @pick="onPick"
@@ -342,6 +369,7 @@ function openMenu(event: MouseEvent) {
           @toggle-follow="evolution.toggleFollow()"
           @cycle-effects="evolution.cycleEffects()"
           @toggle-minimap="evolution.toggleMinimap()"
+          @toggle-sound="evolution.toggleSound()"
           @open-saves="savesOpen = true"
           @recovered="evolution.clearError()"
           @error="evolution.setError"

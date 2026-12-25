@@ -27,6 +27,7 @@ Everything runs on your own computer: the world is simulated by a .NET backend a
 - **Design your own creature** — drag dot types onto a body, wire its brain (what it senses → what it does, with presets such as *Chase food* or *Flee*), tune how it breeds, save it, then drop it into the world with the **Creature** tool.
 - **Gods' tools** — inspect an organism, place or remove light sources, drop plants, grazers, hunters, your own creatures or food, or cause a disaster. Hold **Shift** and drag to paint food or destruction.
 - **Alive to look at** — smooth motion, animated dots (radar sweeps, chomping mouths, beating cores), glowing bonds, particles for births, deaths and hits, toasts for new and extinct kinds, a hover card, a minimap and a camera that can follow an organism. Turn the effects down if your graphics are slow.
+- **Tune the world, keep what evolves** — change the world's rules live (sliders and presets), watch an organism's brain light up, save an evolved creature as your own design, and turn on optional synthesized sound.
 - **Statistics** — population curves, which abilities exist, the biggest kinds, and a detailed look at the organism you inspect.
 - **Saved worlds** — keep the whole world (every organism, genome and photon) and continue it later.
 - **Made to be used from the keyboard** — every action also has a shortcut and a right-click menu; light and dark themes.

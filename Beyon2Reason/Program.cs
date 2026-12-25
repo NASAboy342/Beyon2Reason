@@ -28,6 +28,9 @@ serviceCollection.AddSingleton<IEvolutionRulesService>(_ => EvolutionRulesServic
 // BEYON2REASON_THREADS: how many threads the evolution tick may use (1 = none, unset or 0 = every core); handy to compare under a debugger.
 int evolutionThreads = int.TryParse(Environment.GetEnvironmentVariable("BEYON2REASON_THREADS"), out int requestedThreads) ? requestedThreads : 0;
 serviceCollection.AddSingleton<IEvolutionService>(provider => new EvolutionService(provider.GetRequiredService<IEvolutionRulesService>(), evolutionThreads));
+serviceCollection.AddSingleton<IEvolutionRuleOverridesRepository>(_ => new EvolutionRuleOverridesRepository(DataDirectory.EvolutionRuleOverridesPath()));
+serviceCollection.AddSingleton<IEvolutionRuleSettingsService>(provider =>
+    new EvolutionRuleSettingsService(provider.GetRequiredService<IEvolutionRulesService>().Rules, provider.GetRequiredService<IEvolutionRuleOverridesRepository>()));
 serviceCollection.AddSingleton<IEvolutionSaveRepository>(_ => new EvolutionSaveRepository(DataDirectory.EvolutionSavesPath()));
 serviceCollection.AddSingleton<IEvolutionSaveService, EvolutionSaveService>();
 serviceCollection.AddSingleton<IEvolutionCreatureRepository>(_ => new EvolutionCreatureRepository(DataDirectory.EvolutionCreaturesPath()));
@@ -38,6 +41,7 @@ var serviceProvider = serviceCollection.BuildServiceProvider();
 try
 {
     serviceProvider.GetRequiredService<IEvolutionRulesService>();
+    serviceProvider.GetRequiredService<IEvolutionRuleSettingsService>(); // applies the user's saved rule changes before the world starts
 }
 catch (InvalidOperationException exception)
 {
@@ -72,6 +76,7 @@ applicationUrl = $"{baseUrl}/index.html?v={DateTimeOffset.UtcNow.ToUnixTimeSecon
 webApplication.MapApplicationEndpoints(serviceProvider.GetRequiredService<IApplicationInformationService>(), serviceProvider.GetRequiredService<IAppUpdateService>());
 webApplication.MapEvolutionEndpoints(serviceProvider.GetRequiredService<IEvolutionService>());
 webApplication.MapEvolutionSaveEndpoints(serviceProvider.GetRequiredService<IEvolutionSaveService>());
+webApplication.MapEvolutionRuleEndpoints(serviceProvider.GetRequiredService<IEvolutionRuleSettingsService>());
 webApplication.MapEvolutionCreatureEndpoints(serviceProvider.GetRequiredService<IEvolutionCreatureService>());
 
 var window = new PhotinoWindow()

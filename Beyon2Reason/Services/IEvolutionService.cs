@@ -52,6 +52,10 @@ public interface IEvolutionService
     /// <exception cref="ArgumentException">The count is not between 1 and 50, or the point is outside the world.</exception>
     void DropFood(float positionX, float positionY, int count);
 
+    /// <summary>A copy of a living organism's genome (taken on the tick thread).</summary>
+    /// <exception cref="ArgumentException">There is no living organism with that id.</exception>
+    Task<EvolutionOrganismGenome> GetOrganismGenomeAsync(int organismId);
+
     /// <summary>Copies the whole world (taken on the tick thread, between two ticks) so it can be saved.</summary>
     Task<EvolutionWorldState> CaptureStateAsync();
 

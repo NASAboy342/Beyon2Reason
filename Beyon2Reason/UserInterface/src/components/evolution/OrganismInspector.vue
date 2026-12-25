@@ -1,12 +1,47 @@
 <script setup lang="ts">
 /** The organism the user clicked: who it is, how it is doing and what its genome says. Presentational. */
-import { computed } from 'vue'
+import { computed, ref, watch } from 'vue'
+import { RouterLink } from 'vue-router'
 import AppIcon from '@/components/icons/AppIcon.vue'
 import { DOT_KINDS, DOT_TYPES, hslToRgb, speciesHue } from '@/helpers/evolutionKinds'
 import { formatDuration, type OrganismDetail } from '@/helpers/evolutionStats'
+import BrainActivity from '@/components/evolution/BrainActivity.vue'
+import { useEvolutionStore } from '@/stores/evolution'
 
 const props = defineProps<{ organismId: number; detail: OrganismDetail | null }>()
 const emit = defineEmits<{ close: [] }>()
+const evolution = useEvolutionStore()
+
+// Keeping this organism as a design: a small form (name, then Save) and what came of it.
+const naming = ref(false)
+const designName = ref('')
+const saving = ref(false)
+const result = ref<{ ok: boolean; text: string } | null>(null)
+const defaultName = () => `Evolved #${props.organismId}`
+
+watch(() => props.organismId, () => {
+  naming.value = false
+  result.value = null
+})
+
+function openForm() {
+  designName.value = defaultName()
+  result.value = null
+  naming.value = true
+}
+
+async function saveDesign() {
+  saving.value = true
+  try {
+    const savedName = await evolution.saveOrganismAsDesign(props.organismId, designName.value)
+    result.value = { ok: true, text: `Saved “${savedName}”. It is in the Creature tool and the designer now.` }
+    naming.value = false
+  } catch (caught) {
+    result.value = { ok: false, text: caught instanceof Error ? caught.message : String(caught) }
+  } finally {
+    saving.value = false
+  }
+}
 
 const energyPercent = computed(() => (props.detail && props.detail.energyCapacity > 0 ? Math.min(100, (props.detail.energy / props.detail.energyCapacity) * 100) : 0))
 const swatch = computed(() => {
@@ -77,6 +112,65 @@ const bodyEntries = computed(() => DOT_TYPES.filter((name) => (props.detail?.bod
           <AppIcon :name="DOT_KINDS[entry.name].icon" :size="11" /> {{ DOT_KINDS[entry.name].label }} × {{ entry.count }}
         </li>
       </ul>
+
+      <BrainActivity v-if="detail.outputNeurons > 0 || detail.activations.length > 0" :detail="detail" :genome="evolution.inspectedGenome?.organismId === organismId ? evolution.inspectedGenome.genome : null" />
+
+      <div class="flex flex-col gap-1.5 border-t border-border-subtle pt-2" data-testid="save-design">
+        <button
+          v-if="!naming"
+          type="button"
+          data-testid="save-design-open"
+          class="inline-flex items-center justify-center gap-2 rounded-lg border border-control-border bg-surface px-3 py-1.5 text-[12px] font-semibold text-text-secondary hover:bg-surface-hover"
+          title="Keep this organism's body and brain as a design you can drop into the world or change in the designer"
+          @click="openForm"
+        >
+          <AppIcon name="save" :size="13" />
+          Save as design
+        </button>
+        <form v-else class="flex items-center gap-1.5" @submit.prevent="saveDesign">
+          <label class="relative min-w-0 flex-1">
+            <span class="sr-only">Name of the design</span>
+            <AppIcon name="edit" :size="12" class="pointer-events-none absolute left-2 top-1/2 -translate-y-1/2 text-muted" />
+            <input
+              v-model="designName"
+              type="text"
+              maxlength="60"
+              data-testid="save-design-name"
+              class="h-[30px] w-full rounded-lg border border-control-border bg-surface pl-6 pr-2 text-[12px] outline-none focus-visible:ring-2 focus-visible:ring-accent"
+            />
+          </label>
+          <button
+            type="submit"
+            data-testid="save-design-submit"
+            :disabled="saving"
+            class="inline-flex items-center gap-1.5 rounded-lg bg-accent px-2.5 py-1.5 text-[12px] font-semibold text-on-accent hover:bg-accent-hover disabled:opacity-60"
+          >
+            <AppIcon :name="saving ? 'loader' : 'save'" :size="12" :class="saving ? 'animate-spin' : ''" />
+            Save
+          </button>
+          <button
+            type="button"
+            data-testid="save-design-cancel"
+            class="grid h-[30px] w-[30px] place-items-center rounded-lg border border-control-border bg-surface text-text-secondary hover:bg-surface-hover"
+            title="Cancel"
+            aria-label="Cancel"
+            @click="naming = false"
+          >
+            <AppIcon name="x" :size="13" />
+          </button>
+        </form>
+        <p
+          v-if="result"
+          class="m-0 flex flex-wrap items-center gap-x-2 gap-y-1 rounded-lg border px-2.5 py-1.5 text-[12px]"
+          :class="result.ok ? 'border-success-border bg-success-bg text-success' : 'border-danger-border bg-danger-bg text-danger'"
+          :role="result.ok ? 'status' : 'alert'"
+          data-testid="save-design-result"
+        >
+          <AppIcon :name="result.ok ? 'check' : 'alert'" :size="12" />
+          <span class="min-w-0 flex-1">{{ result.text }}</span>
+          <RouterLink v-if="result.ok" to="/design" data-testid="open-in-designer" class="inline-flex items-center gap-1 font-semibold underline"><AppIcon name="pencilLine" :size="12" /> Open in the designer</RouterLink>
+        </p>
+      </div>
     </template>
   </section>
 </template>

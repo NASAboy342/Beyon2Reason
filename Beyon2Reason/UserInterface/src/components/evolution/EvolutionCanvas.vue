@@ -25,6 +25,8 @@ import { effectsConfig, type EffectsLevel } from '@/helpers/effectsSettings'
 import { DOT_KINDS, DOT_TYPES } from '@/helpers/evolutionKinds'
 import { describeOrganism, findOrganismAt, NO_ORGANISM, organismCenter, type EvolutionFrame, type OrganismSummary } from '@/helpers/evolutionFrame'
 import * as shaders from '@/helpers/evolutionShaders'
+import { planSounds, planToolSound } from '@/helpers/sound'
+import { soundEngine } from '@/services/soundEngine'
 import { PICK_RADIUS_PIXELS, SMITE_RADIUS, toolByKey, type ToolId } from '@/helpers/evolutionTools'
 import { blendDots, blendFactor, BOND_FLOATS, writeBondSegments } from '@/helpers/frameBlend'
 import { DotEffectTimes, FrameTracker } from '@/helpers/frameDiff'
@@ -53,6 +55,8 @@ const props = defineProps<{
   /** Keep the inspected organism in the middle of the view. */
   follow: boolean
   showMinimap: boolean
+  /** Play the world's sounds (the engine itself is started by the user's click on the Sound button). */
+  sound: boolean
 }>()
 const emit = defineEmits<{
   togglePause: []
@@ -64,6 +68,7 @@ const emit = defineEmits<{
   toggleFollow: []
   cycleEffects: []
   toggleMinimap: []
+  toggleSound: []
   openSaves: []
   /** The graphics context came back (or was rebuilt) after a loss: the caller can drop the "lost" message. */
   recovered: []
@@ -78,6 +83,7 @@ const hover = ref<{ x: number; y: number } | null>(null)
 const zoom = ref(1) // reactive copy for the disaster preview, refreshed with the readout
 const particleReadout = ref(0)
 const centerReadout = ref('450,450')
+const soundsReadout = ref(0)
 const hoverSummary = ref<{ id: number; summary: OrganismSummary } | null>(null)
 const toasts = ref<WorldToast[]>([])
 const config = computed(() => effectsConfig(props.effects))
@@ -371,6 +377,7 @@ function organismAt(clientX: number, clientY: number): number | null {
 
 /** The effect of using a tool at a world point (the view calls it for clicks and for the right-click menu alike). */
 function playEffect(tool: ToolId, worldX: number, worldY: number) {
+  if (props.sound) soundEngine.play(planToolSound(tool, worldX, { worldWidth: props.worldWidth }))
   if (config.value.particleLimit === 0) return
   const jolt = playToolEffect(pool, tool, worldX, worldY, SMITE_RADIUS)
   if (jolt > 0 && config.value.shake) shake = addShake(shake, jolt)
@@ -505,6 +512,7 @@ function processFrame(frame: EvolutionFrame, now: number) {
 
   const settings = config.value
   if (before && !diff.reloaded) {
+    if (props.sound) soundEngine.play(planSounds(diff.events, { worldWidth: props.worldWidth }))
     if (settings.particleLimit > 0) {
       const jolt = playEvents(pool, diff.events)
       if (jolt > 0 && settings.shake) shake = addShake(shake, jolt)
@@ -722,6 +730,7 @@ function draw(now: number) {
     zoom.value = camera.zoom
     particleReadout.value = pool.count
     centerReadout.value = `${Math.round(camera.cx)},${Math.round(camera.cy)}`
+    soundsReadout.value = soundEngine.scheduled
     refreshHover()
   }
 }
@@ -859,6 +868,7 @@ function onKeydown(event: KeyboardEvent) {
   else if (key === 't' || key === 'T') emit('toggleFollow')
   else if (key === 'q' || key === 'Q') emit('cycleEffects')
   else if (key === 'm' || key === 'M') emit('toggleMinimap')
+  else if (key === 's' || key === 'S') emit('toggleSound')
   else if (key === 'w' || key === 'W') emit('openSaves')
   else if (key === 'ArrowLeft') camera = pan(camera, 60, 0)
   else if (key === 'ArrowRight') camera = pan(camera, -60, 0)
@@ -993,7 +1003,7 @@ const getMinimapView = () => ({ camera, width: viewW, height: viewH })
       data-testid="evolution-canvas"
       tabindex="0"
       role="application"
-      aria-label="Evolution world. Space pauses, Enter uses the chosen tool at the centre, R resets, 0 fits the view, B shows or hides the dot grid, T follows the inspected organism, Q changes the effects level, M shows or hides the map, W opens the saved worlds, arrows pan, plus and minus zoom, letters pick a tool, drag to pan, scroll to zoom, Shift and drag paints with Food or Disaster."
+      aria-label="Evolution world. Space pauses, Enter uses the chosen tool at the centre, R resets, 0 fits the view, B shows or hides the dot grid, T follows the inspected organism, Q changes the effects level, M shows or hides the map, S turns the sound on or off, W opens the saved worlds, arrows pan, plus and minus zoom, letters pick a tool, drag to pan, scroll to zoom, Shift and drag paints with Food or Disaster."
       :data-drawn-dots="drawnDots"
       :data-zoom="zoomReadout.toFixed(3)"
       :data-tool="tool"
@@ -1001,6 +1011,8 @@ const getMinimapView = () => ({ camera, width: viewW, height: viewH })
       :data-follow="follow"
       :data-particles="particleReadout"
       :data-center="centerReadout"
+      :data-sound="sound ? 'on' : 'off'"
+      :data-sounds="soundsReadout"
       @webglcontextlost="onContextLost"
       @webglcontextrestored="onContextRestored"
       @pointerdown="onPointerDown"

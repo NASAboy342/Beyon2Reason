@@ -16,6 +16,9 @@ public static class EvolutionEndpoints
         webApplication.MapGet("/api/evo/info", () =>
             EndpointHelpers.Try(() => Task.FromResult(JsonHelper.Ok(service.GetInformation()))));
 
+        webApplication.MapGet("/api/evo/organisms/{organismId:int}/genome", (int organismId) =>
+            EndpointHelpers.Try(async () => JsonHelper.Ok(await service.GetOrganismGenomeAsync(organismId))));
+
         // The middleware ignores a request another UseWebSockets already prepared.
         webApplication.UseWebSockets(new WebSocketOptions { KeepAliveInterval = TimeSpan.FromSeconds(20) });
         webApplication.Map("/evo", async (HttpContext httpContext) =>

@@ -1,11 +1,12 @@
 import { markRaw, ref, shallowRef } from 'vue'
 import { defineStore } from 'pinia'
-import { creatureApi, type CreatureInfo } from '@/services/creatureApi'
+import { creatureApi, type CreatureInfo, type Genome } from '@/services/creatureApi'
 import { evoApi, type EvolutionInfo, type EvolutionSave } from '@/services/evoApi'
 import { EvolutionSocket, type EvolutionCommand, type SocketStatus } from '@/services/evoSocket'
 import { EvolutionFrameError, EVOLUTION_VERSION, parseEvolutionFrame, type EvolutionFrame } from '@/helpers/evolutionFrame'
 import { StatsHistory, type EvolutionStats, type HistoryPoint, type OrganismDetail } from '@/helpers/evolutionStats'
 import { toolCommand, type ToolId } from '@/helpers/evolutionTools'
+import { soundEngine } from '@/services/soundEngine'
 import { EFFECTS_STORAGE_KEY, nextEffectsLevel, parseEffectsLevel, type EffectsLevel } from '@/helpers/effectsSettings'
 
 export type EvolutionStatus = 'connecting' | 'live' | 'paused' | 'reconnecting' | 'offline'
@@ -14,6 +15,7 @@ const READOUT_INTERVAL_MS = 250
 const DOT_GRID_STORAGE_KEY = 'beyon2reason-show-dot-grid'
 const CREATURE_STORAGE_KEY = 'beyon2reason-selected-creature'
 const MINIMAP_STORAGE_KEY = 'beyon2reason-show-minimap'
+const SOUND_STORAGE_KEY = 'beyon2reason-sound'
 
 function readStored(key: string): string | null {
   try {
@@ -69,8 +71,12 @@ export const useEvolutionStore = defineStore('evolution', () => {
   /** How much the renderer shows (Off, Low, Full) and whether the minimap is on: both remembered between visits. */
   const effects = ref<EffectsLevel>(parseEffectsLevel(readStored(EFFECTS_STORAGE_KEY)))
   const showMinimap = ref(readStored(MINIMAP_STORAGE_KEY) !== '0')
+  /** Sound is off until the user turns it on (and that choice is remembered); the audio itself starts from that click. */
+  const sound = ref(readStored(SOUND_STORAGE_KEY) === '1')
   /** The camera keeps the inspected organism in the middle. */
   const follow = ref(false)
+  /** The genome of the inspected organism (for the brain diagram), once per selection; null until it arrives or when it cannot be had. */
+  const inspectedGenome = shallowRef<{ organismId: number; genome: Genome } | null>(null)
   const saves = ref<EvolutionSave[]>([])
   /** True while a save, load or delete is in progress (the buttons wait). */
   const savesBusy = ref(false)
@@ -172,6 +178,12 @@ export const useEvolutionStore = defineStore('evolution', () => {
     socket.start()
     timer = setInterval(refreshReadout, READOUT_INTERVAL_MS)
     void refreshSaves()
+    // Sound that was left on starts again with the first click or key press (browsers keep audio locked until then).
+    if (sound.value) {
+      const unlock = () => void soundEngine.enable()
+      window.addEventListener('pointerdown', unlock, { once: true })
+      window.addEventListener('keydown', unlock, { once: true })
+    }
   }
 
   function stop() {
@@ -186,6 +198,7 @@ export const useEvolutionStore = defineStore('evolution', () => {
     selectedOrganismId.value = null
     follow.value = false
     organism.value = null
+    inspectedGenome.value = null
   }
 
   function send(command: EvolutionCommand): boolean {
@@ -209,7 +222,26 @@ export const useEvolutionStore = defineStore('evolution', () => {
     selectedOrganismId.value = organismId
     if (organismId === null) follow.value = false
     organism.value = null
+    inspectedGenome.value = null
+    if (organismId !== null) void loadInspectedGenome(organismId)
     send(organismId === null ? { type: 'inspect' } : { type: 'inspect', organismId })
+  }
+
+  async function loadInspectedGenome(organismId: number) {
+    try {
+      const copy = await evoApi.organismGenome(organismId)
+      if (selectedOrganismId.value === organismId) inspectedGenome.value = { organismId, genome: copy.genome }
+    } catch {
+      /* the organism is gone or the world is busy: the brain diagram just stays empty */
+    }
+  }
+
+  /** Keeps a living organism's genome as a design of the Creature tool and the designer. Throws the backend's message when it cannot (a gone organism, a refused name or genome). */
+  async function saveOrganismAsDesign(organismId: number, name: string): Promise<string> {
+    const copy = await evoApi.organismGenome(organismId)
+    const design = await creatureApi.save(name, `Saved from a living organism (kind #${copy.speciesId}).`, copy.genome)
+    await refreshCreatures()
+    return design.name
   }
 
   /** The current tool applied at a world point (the picking tool 'select' is done by the canvas, which knows the frame). */
@@ -305,6 +337,14 @@ export const useEvolutionStore = defineStore('evolution', () => {
       /* storage unavailable: the choice just is not remembered */
     }
   }
+  const toggleSound = async () => {
+    if (!sound.value && !(await soundEngine.enable())) {
+      error.value = 'Sound is not available in this window.'
+      return
+    }
+    sound.value = !sound.value
+    writeStored(SOUND_STORAGE_KEY, sound.value ? '1' : '0')
+  }
   const cycleEffects = () => {
     effects.value = nextEffectsLevel(effects.value)
     writeStored(EFFECTS_STORAGE_KEY, effects.value)
@@ -325,8 +365,8 @@ export const useEvolutionStore = defineStore('evolution', () => {
   const setError = (message: string) => (error.value = message)
 
   return {
-    info, status, error, stats, history, effects, showMinimap, follow, saves, creatures, selectedCreatureId, savesBusy, notice, selectedOrganismId, organism, tool, speed, frames, showDotGrid,
+    info, status, error, stats, history, effects, showMinimap, follow, sound, inspectedGenome, saves, creatures, selectedCreatureId, savesBusy, notice, selectedOrganismId, organism, tool, speed, frames, showDotGrid,
     paused, tick, dotCount, photonCount, serverTickMs, framesPerSecond, worldWidth, worldHeight,
-    start, stop, refreshSaves, refreshCreatures, selectCreature, saveWorld, loadSave, deleteSave, send, pause, resume, togglePause, reset, setSpeed, inspect, useToolAt, setTool, toggleDotGrid, cycleEffects, toggleMinimap, toggleFollow, clearError, setError,
+    start, stop, refreshSaves, refreshCreatures, selectCreature, saveWorld, loadSave, deleteSave, send, pause, resume, togglePause, reset, setSpeed, inspect, useToolAt, setTool, toggleDotGrid, cycleEffects, toggleMinimap, toggleFollow, toggleSound, saveOrganismAsDesign, clearError, setError,
   }
 })

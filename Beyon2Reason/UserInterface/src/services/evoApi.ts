@@ -1,4 +1,5 @@
 import { requestJson } from './httpClient'
+import type { Genome } from './creatureApi'
 
 export interface EvolutionInfo {
   snapshotVersion: number
@@ -30,9 +31,18 @@ export interface EvolutionSave {
   sizeInBytes: number
 }
 
+/** A copy of a living organism's genome (Models/EvolutionOrganismGenome). */
+export interface OrganismGenome {
+  organismId: number
+  speciesId: number
+  genome: Genome
+}
+
 /** Mirrors Api/EvolutionEndpoints.cs (the /evo WebSocket itself is in evoSocket.ts). */
 export const evoApi = {
   info: () => requestJson<EvolutionInfo>('/api/evo/info'),
+  /** The genome of a living organism (400 when it is gone). */
+  organismGenome: (organismId: number) => requestJson<OrganismGenome>(`/api/evo/organisms/${organismId}/genome`),
   /** Mirrors Api/EvolutionSaveEndpoints.cs. */
   saves: () => requestJson<EvolutionSave[]>('/api/evo/saves'),
   save: (name: string) => requestJson<EvolutionSave>('/api/evo/saves', { method: 'POST', body: JSON.stringify({ name }) }),

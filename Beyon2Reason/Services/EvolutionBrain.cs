@@ -88,6 +88,9 @@ public class EvolutionBrain
         return first < 0 ? -1 : inputCount + hiddenCount + first + channel;
     }
 
+    /// <summary>A copy of every neuron's current value in the brain's own order: the inputs, then the hidden neurons, then the outputs (for the inspector).</summary>
+    public float[] GetActivations() => (float[])activations.Clone();
+
     public void SetInput(int activationIndex, float value) => activations[activationIndex] = value;
 
     public float GetActivation(int activationIndex) => activations[activationIndex];

@@ -14,4 +14,6 @@ public static class DataDirectory
     public static string EvolutionSavesPath() => System.IO.Path.Combine(Path(), "evolution-saves");
 
     public static string EvolutionCreaturesPath() => System.IO.Path.Combine(Path(), "evolution-creatures");
+
+    public static string EvolutionRuleOverridesPath() => System.IO.Path.Combine(Path(), "evolution-rule-overrides.json");
 }

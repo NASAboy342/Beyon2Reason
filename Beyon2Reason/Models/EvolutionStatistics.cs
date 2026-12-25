@@ -64,4 +64,14 @@ public class EvolutionOrganismDetail
     public float CoreX { get; set; }
     public float CoreY { get; set; }
     public Dictionary<string, int> Body { get; set; } = new();
+    /// <summary>Every neuron's value now, in the brain's order: inputs, then hidden, then outputs (counts: InputNeurons, HiddenNeurons, OutputNeurons).</summary>
+    public float[]? Activations { get; set; }
+}
+
+/// <summary>A copy of a living organism's genome, to keep it as a design or to read its brain.</summary>
+public class EvolutionOrganismGenome
+{
+    public int OrganismId { get; set; }
+    public int SpeciesId { get; set; }
+    public EvolutionGenome Genome { get; set; } = new();
 }

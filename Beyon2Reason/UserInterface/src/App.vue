@@ -22,6 +22,7 @@ const sidebar = useSidebarCollapse('beyon2reason-sidebar-collapsed')
 const items: SidebarItem[] = [
   { to: '/', label: 'Evolution', icon: 'dna', testId: 'nav-evolution' },
   { to: '/design', label: 'Design', icon: 'pencilLine', testId: 'nav-design' },
+  { to: '/rules', label: 'World rules', icon: 'sliders', testId: 'nav-rules' },
 ]
 </script>
 

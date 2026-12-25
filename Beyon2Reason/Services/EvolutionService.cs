@@ -137,6 +137,9 @@ public sealed class EvolutionService : IEvolutionService, IDisposable
         Enqueue(() => world.DropFood(positionX, positionY, count));
     }
 
+    public Task<EvolutionOrganismGenome> GetOrganismGenomeAsync(int organismId) => RunOnTickThread(() =>
+        world.CopyGenomeOf(organismId) ?? throw new ArgumentException($"There is no living organism #{organismId}."));
+
     public Task<EvolutionWorldState> CaptureStateAsync() => RunOnTickThread(() => world.ExportState());
 
     public Task RestoreStateAsync(EvolutionWorldState state) => RunOnTickThread(() =>

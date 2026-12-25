@@ -135,6 +135,8 @@ export interface OrganismDetail {
   coreX: number
   coreY: number
   body: Record<string, number>
+  /** Every neuron's value in the brain's order: inputs (0..1), then hidden and outputs (-1..1). Empty without a brain. */
+  activations: number[]
 }
 
 export function parseOrganismDetail(frame: unknown): OrganismDetail | null {
@@ -167,6 +169,7 @@ export function parseOrganismDetail(frame: unknown): OrganismDetail | null {
     coreX: number(f.coreX),
     coreY: number(f.coreY),
     body: Object.fromEntries(Object.entries((f.body ?? {}) as Record<string, unknown>).map(([k, v]) => [k, number(v)])),
+    activations: Array.isArray(f.activations) ? f.activations.map((value) => number(value)) : [],
   }
 }
 

@@ -145,6 +145,15 @@ public partial class EvolutionWorld
         return statistics;
     }
 
+    /// <summary>A copy of a living organism's genome, or null when there is no such organism.</summary>
+    public EvolutionOrganismGenome? CopyGenomeOf(int organismId)
+    {
+        EvolutionOrganism? organism = FindOrganism(organismId);
+        if (organism is null || !organism.IsAlive)
+            return null;
+        return new EvolutionOrganismGenome { OrganismId = organism.Id, SpeciesId = organism.SpeciesId, Genome = organism.Genome.Clone() };
+    }
+
     public EvolutionOrganismDetail DescribeOrganism(int organismId)
     {
         EvolutionOrganism? organism = FindOrganism(organismId);
@@ -177,6 +186,7 @@ public partial class EvolutionWorld
             MutationChance = organism.Genome.MutationChance,
             CoreX = organism.Core.PositionX,
             CoreY = organism.Core.PositionY,
+            Activations = organism.Brain.GetActivations(),
         };
         foreach (EvolutionBodyGene gene in organism.Genome.Body)
         {
