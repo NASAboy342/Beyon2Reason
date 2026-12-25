@@ -261,6 +261,16 @@ export const useEvolutionStore = defineStore('evolution', () => {
     }
   }
 
+  /** Deletes a saved creature for good (the dialog asked twice). */
+  async function deleteCreature(id: string) {
+    try {
+      await creatureApi.remove(id)
+      await refreshCreatures()
+    } catch (e) {
+      error.value = e instanceof Error ? e.message : String(e)
+    }
+  }
+
   function selectCreature(id: string | null) {
     selectedCreatureId.value = id
     try {
@@ -367,6 +377,6 @@ export const useEvolutionStore = defineStore('evolution', () => {
   return {
     info, status, error, stats, history, effects, showMinimap, follow, sound, inspectedGenome, saves, creatures, selectedCreatureId, savesBusy, notice, selectedOrganismId, organism, tool, speed, frames, showDotGrid,
     paused, tick, dotCount, photonCount, serverTickMs, framesPerSecond, worldWidth, worldHeight,
-    start, stop, refreshSaves, refreshCreatures, selectCreature, saveWorld, loadSave, deleteSave, send, pause, resume, togglePause, reset, setSpeed, inspect, useToolAt, setTool, toggleDotGrid, cycleEffects, toggleMinimap, toggleFollow, toggleSound, saveOrganismAsDesign, clearError, setError,
+    start, stop, refreshSaves, refreshCreatures, deleteCreature, selectCreature, saveWorld, loadSave, deleteSave, send, pause, resume, togglePause, reset, setSpeed, inspect, useToolAt, setTool, toggleDotGrid, cycleEffects, toggleMinimap, toggleFollow, toggleSound, saveOrganismAsDesign, clearError, setError,
   }
 })

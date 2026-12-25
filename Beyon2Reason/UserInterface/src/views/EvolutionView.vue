@@ -9,6 +9,10 @@ import EvolutionCanvas from '@/components/evolution/EvolutionCanvas.vue'
 import EvolutionStatsPanel from '@/components/evolution/EvolutionStatsPanel.vue'
 import OrganismInspector from '@/components/evolution/OrganismInspector.vue'
 import EvolutionSavesDialog from '@/components/evolution/EvolutionSavesDialog.vue'
+import CreaturesDialog from '@/components/evolution/CreaturesDialog.vue'
+import { useRouter } from 'vue-router'
+import { useCreatureDesignerStore } from '@/stores/creatureDesigner'
+import type { CreatureInfo } from '@/services/creatureApi'
 import { defaultSaveName } from '@/helpers/evolutionStats'
 import { DOT_KINDS, DOT_TYPES } from '@/helpers/evolutionKinds'
 import { findSourceAt } from '@/helpers/evolutionFrame'
@@ -22,6 +26,26 @@ const menu = useContextMenu()
 const canvas = ref<InstanceType<typeof EvolutionCanvas> | null>(null)
 const numbers = new Intl.NumberFormat('en-US')
 const savesOpen = ref(false)
+const creaturesOpen = ref(false)
+const router = useRouter()
+
+/** Use = pick it in the Creature tool, switch to the tool and close, so the next click drops it. */
+function useCreature(creature: CreatureInfo) {
+  evolution.selectCreature(creature.id)
+  evolution.setTool('creature')
+  creaturesOpen.value = false
+  continued.value = `“${creature.name}” is ready: click the world to drop it.`
+  setTimeout(() => (continued.value = null), 4500)
+}
+
+async function editCreature(creature: CreatureInfo) {
+  creaturesOpen.value = false
+  const designer = useCreatureDesignerStore()
+  await router.push('/design')
+  await designer.init()
+  await designer.refreshLibrary() // designs saved from the simulation since the designer was last open
+  designer.openCreature(creature.id)
+}
 const continued = ref<string | null>(null)
 
 /** Continue brings a save back in place of the world: close the dialog so the result is in view, and say what happened above the world. */
@@ -114,6 +138,7 @@ function openMenu(event: MouseEvent) {
       { id: 'smite', label: 'Disaster here', icon: 'flame', shortcut: 'D', danger: true, run: at('smite') },
       { id: 'pause', label: evolution.paused ? 'Resume' : 'Pause', icon: evolution.paused ? 'play' : 'pause', shortcut: 'Space', separatorBefore: true, run: () => evolution.togglePause() },
       { id: 'save', label: 'Save world', icon: 'save', run: () => evolution.saveWorld(defaultSaveName()) },
+      { id: 'creatures', label: 'My creatures…', icon: 'bot', shortcut: 'L', run: () => (creaturesOpen.value = true) },
       { id: 'saves', label: 'Saved worlds…', icon: 'folder', shortcut: 'W', run: () => (savesOpen.value = true) },
       { id: 'reset', label: 'New world', icon: 'refresh', shortcut: 'R', run: () => evolution.reset() },
       { id: 'follow', label: evolution.follow ? 'Stop following' : 'Follow the inspected organism', icon: 'target', shortcut: 'T', separatorBefore: true, disabled: !evolution.follow && evolution.selectedOrganismId === null, run: () => evolution.toggleFollow() },
@@ -175,6 +200,17 @@ function openMenu(event: MouseEvent) {
         <AppIcon name="maximize" :size="15" />
       </button>
 
+      <button
+        type="button"
+        data-testid="creatures-open"
+        class="inline-flex items-center gap-1.5 rounded-lg border border-control-border bg-surface px-3 py-2 text-[13px] font-semibold text-text-secondary hover:bg-surface-hover"
+        title="Load one of your saved creatures to drop into the world (L)"
+        @click="creaturesOpen = true"
+      >
+        <AppIcon name="bot" :size="14" />
+        My creatures
+        <span class="rounded-full bg-surface-muted px-1.5 text-[11px] text-muted" data-testid="creatures-total">{{ evolution.creatures.length }}</span>
+      </button>
       <button
         type="button"
         data-testid="saves-open"
@@ -371,6 +407,7 @@ function openMenu(event: MouseEvent) {
           @toggle-minimap="evolution.toggleMinimap()"
           @toggle-sound="evolution.toggleSound()"
           @open-saves="savesOpen = true"
+          @open-creatures="creaturesOpen = true"
           @recovered="evolution.clearError()"
           @error="evolution.setError"
           @contextmenu="openMenu"
@@ -423,6 +460,16 @@ function openMenu(event: MouseEvent) {
       </aside>
     </div>
 
+    <CreaturesDialog
+      :open="creaturesOpen"
+      :creatures="evolution.creatures"
+      :selected-id="evolution.selectedCreatureId"
+      :busy="false"
+      @close="creaturesOpen = false"
+      @use="useCreature"
+      @edit="editCreature"
+      @delete="evolution.deleteCreature($event.id)"
+    />
     <EvolutionSavesDialog
       :open="savesOpen"
       :saves="evolution.saves"
